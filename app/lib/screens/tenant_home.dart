@@ -101,14 +101,21 @@ class TicketsCard extends StatelessWidget {
   final Repo repo;
   final String tenantId;
   @override
-  Widget build(BuildContext context) => Load<List<Rec>>(
-        future: () => repo.tenantTickets(tenantId),
-        builder: (c, tk, reload) => Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget build(BuildContext context) => Load<List<dynamic>>(
+        future: () async => [await repo.tenantTickets(tenantId), await repo.ticketUnread()],
+        live: () => repo.changes(['ticket_messages', 'support_tickets']),
+        builder: (c, d, reload) {
+          final tk = (d[0] as List).cast<Rec>();
+          final unread = d[1] as Map<String, int>;
+          return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [Expanded(child: Text('الدعم الفني', style: Theme.of(c).textTheme.titleMedium)), OutlinedButton.icon(onPressed: () => _new(c, reload), icon: const Icon(Icons.add), label: const Text('تذكرة جديدة'))]),
           if (tk.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد تذاكر', style: TextStyle(color: Colors.grey))),
           if (tk.isNotEmpty) Builder(builder: (_) { autoOpenTicket(c, repo, tk.first, staff: false, canReply: true); return const SizedBox.shrink(); }),
-          for (final x in tk) ListTile(dense: true, title: Text('${x['subject']}'), leading: StatusChip(x['status']), onTap: () => showTicketThread(c, repo, x, staff: false, canReply: x['status'] != 'closed')),
-        ]))),
+          for (final x in tk) ListTile(dense: true, title: Text('${x['subject']}'), leading: StatusChip(x['status']),
+              trailing: (unread[x['id']] ?? 0) > 0 ? UnreadBadge(unread[x['id']]!) : null,
+              onTap: () async { await showTicketThread(c, repo, x, staff: false, canReply: x['status'] != 'closed'); reload(); }),
+        ])));
+        },
       );
 
   void _new(BuildContext c, VoidCallback reload) {
