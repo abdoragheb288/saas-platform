@@ -179,4 +179,20 @@ class DemoRepo implements Repo {
       _items.add({'id': 'i${_items.length + 1}', 'name': name, 'qty': qty, 'unit': 'وحدة'});
   @override
   Future<void> openTicket(String t, String s, String b) async {}
+
+  final _msgs = <Rec>[
+    {'ticket': 'k1', 'from_staff': false, 'internal': false, 'body': 'مش قادر أضيف صنف جديد', 'created_at': '2026-11-25T10:00:00'},
+    {'ticket': 'k1', 'from_staff': true, 'internal': true, 'body': 'ملاحظة داخلية: العميل تجاوز حد الأصناف في الباقة', 'created_at': '2026-11-25T10:05:00'},
+    {'ticket': 'k1', 'from_staff': true, 'internal': false, 'body': 'أهلاً، نراجع الموضوع الآن', 'created_at': '2026-11-25T10:10:00'},
+  ];
+  @override
+  Future<List<Rec>> tenantTickets(String t) async => _tickets.where((x) => (x['tenants'] as Map)['name'] == 'كافيه الندى').toList();
+  @override
+  Future<List<Rec>> ticketMessages(String id) async => _msgs.where((m) => m['ticket'] == id && (!(m['internal'] as bool) || _cur.can('support.view'))).toList();
+  @override
+  Future<void> addTicketMessage(String id, String body, {required bool fromStaff, bool internal = false}) async {
+    if (fromStaff) _need('support.edit');
+    _msgs.add({'ticket': id, 'from_staff': fromStaff, 'internal': internal, 'body': body, 'created_at': DateTime.now().toIso8601String()});
+    _log('INSERT', 'ticket_messages', id);
+  }
 }
