@@ -15,7 +15,7 @@ Verified from files fetched back out of the GitHub repo (Flutter 3.50.1 stable, 
 ```
 ./scripts/setup.sh
 ```
-It installs deps, runs the authorization tests on a throwaway Postgres (expect "17 test groups passed"), regenerates the web icons (not stored in git), then runs flutter pub get, analyze (expect no issues) and the 5 widget tests. Verified from a clean copy of the repo files. Then build:
+It installs deps, runs the authorization tests on a throwaway Postgres (expect "19 test groups passed"), regenerates the web icons (not stored in git), then runs flutter pub get, analyze (expect no issues) and the 5 widget tests. Verified from a clean copy of the repo files. Then build:
 ```
 cd app && flutter build web --release --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_PUBLISHABLE_KEY=...
 ```
