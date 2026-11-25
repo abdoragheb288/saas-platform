@@ -57,4 +57,7 @@ abstract class Repo {
   Future<List<Rec>> items(String tenantId);
   Future<void> addItem(String tenantId, String name, num qty);
   Future<void> openTicket(String tenantId, String subject, String body);
+  Future<List<Rec>> tenantTickets(String tenantId);
+  Future<List<Rec>> ticketMessages(String ticketId);
+  Future<void> addTicketMessage(String ticketId, String body, {required bool fromStaff, bool internal = false});
 }
