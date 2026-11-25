@@ -101,6 +101,13 @@ assert.equal((await admin.query(`select 1 from platform_staff where user_id=$1`,
 assert.equal((await admin.query(`select 1 from staff_invites where email='invitee@x'`)).rowCount, 1); ok('unconfirmed invited address cannot gain staff; invite stays pending');
 await admin.query(`update auth.users set email_confirmed_at=now() where id=$1`, [inv]);
 assert.equal((await as(inv, q=>q('select claim_staff_invite() r'))).rows[0].r, true); ok('confirmed invited address becomes staff');
+// owner invites an address that already has an UNCONFIRMED account: no staff, invite stays pending
+const pre = await mk('pre@x'); await admin.query(`update auth.users set email_confirmed_at=null where id=$1`, [pre]);
+await as(owner, q=>q('select owner_invite_staff($1,$2)', ['pre@x', roleM]));
+assert.equal((await admin.query(`select 1 from platform_staff where user_id=$1`, [pre])).rowCount, 0);
+assert.equal((await admin.query(`select 1 from staff_invites where email='pre@x'`)).rowCount, 1); ok('invite of existing unconfirmed account does not grant staff');
+await admin.query(`update auth.users set email_confirmed_at=now() where id=$1`, [pre]);
+assert.equal((await as(pre, q=>q('select claim_staff_invite() r'))).rows[0].r, true); ok('same account after confirmation claims the invite');
 // deactivate staff
 await as(owner, q=>q('select owner_set_staff($1,$2,false)', [mgr, roleM]));
 await denied('deactivated staff loses access', as(mgr, async q=>{const r=await q(`update subscriptions set status='canceled'`); if(!r.rowCount) throw new Error('0 rows updated');}));
