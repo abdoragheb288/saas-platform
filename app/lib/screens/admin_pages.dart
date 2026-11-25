@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import 'common.dart';
+import 'ticket_thread.dart';
 
 class OverviewPage extends StatelessWidget {
   const OverviewPage({super.key, required this.repo, required this.me});
@@ -131,10 +132,12 @@ class TicketsPage extends StatelessWidget {
         future: repo.tickets,
         builder: (c, t, reload) => t.isEmpty ? const Empty('لا توجد تذاكر دعم') : ListView(padding: const EdgeInsets.all(20), children: [
           Text('الدعم', style: Theme.of(c).textTheme.headlineSmall),
+          if (t.isNotEmpty) Builder(builder: (_) { autoOpenTicket(c, repo, t.first, staff: true, canReply: me.can('support.edit')); return const SizedBox.shrink(); }),
           for (final x in t) Card(child: ListTile(
             title: Text('${x['subject']}'),
             subtitle: Text('${(x['tenants'] as Map?)?['name'] ?? ''}  •  ${(x['created_at'] ?? '').toString().split('T').first}'),
             leading: StatusChip(x['status']),
+            onTap: () => showTicketThread(c, repo, x, staff: true, canReply: me.can('support.edit')),
             trailing: me.can('support.edit') ? PopupMenuButton<String>(onSelected: (s) => guarded(c, () => repo.setTicketStatus(x['id'], s), reload), itemBuilder: (_) => [for (final s in ['open', 'pending', 'closed']) PopupMenuItem(value: s, child: Text(statusAr(s)))]) : null,
           )),
         ]),
