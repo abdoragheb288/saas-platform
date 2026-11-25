@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'repo.dart';
 
 /// In-memory stand-in used ONLY when no Supabase URL is configured (UI preview
@@ -142,6 +143,25 @@ class DemoRepo implements Repo {
   }
 
   @override
+  Future<void> createStaff(String email, String password, String name, String roleId, List<String> perms, String tasks) async {
+    if (!_cur.isOwner) throw 'للمالك فقط';
+    final r = _roles.firstWhere((x) => x['id'] == roleId);
+    _staff.add({'user_id': 'u${_staff.length}', 'is_owner': false, 'active': true, 'role_id': roleId, 'permissions': perms, 'tasks': tasks, 'profiles': {'email': email, 'full_name': name}, 'platform_roles': {'name': r['name']}});
+    _log('INSERT', 'platform_staff', email);
+  }
+  @override
+  Future<void> resetStaffPassword(String userId, String password) async {
+    if (!_cur.isOwner) throw 'للمالك فقط';
+    _log('UPDATE', 'platform_staff', userId);
+  }
+  @override
+  Future<void> setStaffAccess(String userId, String roleId, List<String> perms, String tasks, bool active) async {
+    if (!_cur.isOwner) throw 'للمالك فقط';
+    final m = _staff.firstWhere((x) => x['user_id'] == userId);
+    m['role_id'] = roleId; m['permissions'] = perms; m['tasks'] = tasks; m['active'] = active;
+    _log('UPDATE', 'platform_staff', userId);
+  }
+  @override
   Future<void> setStaffActive(String userId, String roleId, bool active) async {
     if (!_cur.isOwner) throw 'للمالك فقط';
     _staff.firstWhere((x) => x['user_id'] == userId)['active'] = active;
@@ -166,6 +186,64 @@ class DemoRepo implements Repo {
     _tickets.firstWhere((x) => x['id'] == id)['status'] = status;
   }
 
+  final _accounts = <Rec>[
+    {'id': 'a1', 'email': 'new.cafe@example.com', 'full_name': 'ياسر', 'status': 'pending', 'created_at': '2026-11-25T16:00:00'},
+    {'id': 'a2', 'email': 'nada@example.com', 'full_name': 'ندى', 'status': 'approved', 'created_at': '2026-11-20T10:00:00'},
+  ];
+  final _read = <String>{};
+  final _bus = StreamController<void>.broadcast();
+  @override
+  Future<List<Rec>> supportAgents() async => [
+        {'user_id': 'u2', 'name': 'عمر'},
+        {'user_id': 'u0', 'name': 'المالك'},
+      ];
+  @override
+  Future<void> assignTicket(String ticketId, String? userId) async {
+    _need('support.edit');
+    _tickets.firstWhere((x) => x['id'] == ticketId)['assigned_to'] = userId;
+    _log('UPDATE', 'support_tickets', ticketId);
+    _bus.add(null);
+  }
+
+  @override
+  Future<Rec> reportSummary() async {
+    _need('reports.view');
+    return {
+      'tenants_by_status': {'active': 3, 'suspended': 1},
+      'subs_by_status': {'active': 2, 'trial': 1, 'past_due': 1},
+      'tenants_by_plan': {'أساسي': 2, 'تشغيل': 1, 'أعمال': 1},
+      'mrr_provisional_egp': 2098,
+      'tickets_by_status': {'open': 1, 'pending': 1},
+      'open_unassigned_tickets': 2,
+      'accounts_by_status': {'approved': 1, 'pending': 1},
+      'signups_by_month': {'2026-11': 2},
+    };
+  }
+
+  @override
+  Future<List<Rec>> accounts() async {
+    _need('customers.view');
+    return List.of(_accounts);
+  }
+
+  @override
+  Future<void> decideAccount(String userId, String status) async {
+    _need('customers.edit');
+    _accounts.firstWhere((x) => x['id'] == userId)['status'] = status;
+    _log('UPDATE', 'profiles', userId);
+    _bus.add(null);
+  }
+
+  @override
+  Future<Map<String, int>> ticketUnread() async => {
+        for (final t in _tickets)
+          if (!_read.contains(t['id'])) t['id'] as String: _msgs.where((m) => m['ticket'] == t['id'] && m['from_staff'] == false).length,
+      }..removeWhere((_, v) => v == 0);
+  @override
+  Future<void> markTicketRead(String ticketId) async => _read.add(ticketId);
+  @override
+  Stream<void> changes(List<String> tables) => _bus.stream;
+
   @override
   Future<List<Rec>> myTenants() async => [
         {'role': 'owner', 'tenants': {'id': 't1', 'name': 'كافيه الندى', 'status': 'active', 'subscriptions': {'status': 'active', 'current_period_end': '2026-12-10', 'plans': {'name': 'تشغيل'}}}}
@@ -181,9 +259,9 @@ class DemoRepo implements Repo {
   Future<void> openTicket(String t, String s, String b) async {}
 
   final _msgs = <Rec>[
-    {'ticket': 'k1', 'from_staff': false, 'internal': false, 'body': 'مش قادر أضيف صنف جديد', 'created_at': '2026-11-25T10:00:00'},
+    {'ticket': 'k1', 'from_staff': false, 'author_name': 'العميل', 'internal': false, 'body': 'مش قادر أضيف صنف جديد', 'created_at': '2026-11-25T10:00:00'},
     {'ticket': 'k1', 'from_staff': true, 'internal': true, 'body': 'ملاحظة داخلية: العميل تجاوز حد الأصناف في الباقة', 'created_at': '2026-11-25T10:05:00'},
-    {'ticket': 'k1', 'from_staff': true, 'internal': false, 'body': 'أهلاً، نراجع الموضوع الآن', 'created_at': '2026-11-25T10:10:00'},
+    {'ticket': 'k1', 'from_staff': true, 'author_name': 'عمر', 'internal': false, 'body': 'أهلاً، نراجع الموضوع الآن', 'created_at': '2026-11-25T10:10:00'},
   ];
   @override
   Future<List<Rec>> tenantTickets(String t) async => _tickets.where((x) => (x['tenants'] as Map)['name'] == 'كافيه الندى').toList();
@@ -192,7 +270,9 @@ class DemoRepo implements Repo {
   @override
   Future<void> addTicketMessage(String id, String body, {required bool fromStaff, bool internal = false}) async {
     if (fromStaff) _need('support.edit');
-    _msgs.add({'ticket': id, 'from_staff': fromStaff, 'internal': internal, 'body': body, 'created_at': DateTime.now().toIso8601String()});
+    _msgs.add({'ticket': id, 'from_staff': fromStaff, 'author_name': fromStaff ? (_as ?? '').split('@').first : 'العميل', 'internal': internal, 'body': body, 'created_at': DateTime.now().toIso8601String()});
     _log('INSERT', 'ticket_messages', id);
+    _read.remove(id);
+    _bus.add(null);
   }
 }
