@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import 'common.dart';
@@ -23,11 +24,38 @@ class AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<AdminShell> {
   int idx = const int.fromEnvironment('START_PAGE', defaultValue: 0);
+  int unreadTotal = 0, pendingAccounts = 0;
+  StreamSubscription<void>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _counts();
+    _sub = widget.repo.changes(['ticket_messages', 'support_tickets', 'profiles']).listen((_) => _counts());
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _counts() async {
+    try {
+      final u = widget.me.can('support.view') ? (await widget.repo.ticketUnread()).values.fold<int>(0, (a, b) => a + b) : 0;
+      final p = widget.me.can('customers.view') ? (await widget.repo.accounts()).where((a) => a['status'] == 'pending').length : 0;
+      if (mounted) setState(() { unreadTotal = u; pendingAccounts = p; });
+    } catch (_) {}
+  }
+
+  int _badge(String title) => title == 'الدعم' ? unreadTotal : (title == 'العملاء' ? pendingAccounts : 0);
+  Widget _icon(_Sec s) => _badge(s.title) > 0 ? Badge(label: Text('${_badge(s.title)}'), child: Icon(s.icon)) : Icon(s.icon);
   late final List<_Sec> secs = [
     _Sec('نظرة عامة', Icons.dashboard_outlined, (m) => m.can('customers.view'), (r, m) => OverviewPage(repo: r, me: m)),
     _Sec('العملاء', Icons.storefront_outlined, (m) => m.can('customers.view'), (r, m) => CustomersPage(repo: r, me: m)),
     _Sec('الباقات', Icons.sell_outlined, (m) => m.can('plans.view') || m.can('plans.edit'), (r, m) => PlansPage(repo: r, me: m)),
     _Sec('الدعم', Icons.support_agent_outlined, (m) => m.can('support.view'), (r, m) => TicketsPage(repo: r, me: m)),
+    _Sec('التقارير', Icons.bar_chart, (m) => m.can('reports.view'), (r, m) => ReportsPage(repo: r)),
     _Sec('فريق الإدارة', Icons.groups_outlined, (m) => m.isOwner, (r, m) => TeamPage(repo: r)),
     _Sec('سجل العمليات', Icons.history, (m) => m.can('audit.view'), (r, m) => AuditPage(repo: r)),
   ].where((s) => s.show(widget.me)).toList();
@@ -52,7 +80,7 @@ class _AdminShellState extends State<AdminShell> {
             extended: MediaQuery.of(context).size.width >= 1100,
             selectedIndex: idx.clamp(0, secs.isEmpty ? 0 : secs.length - 1),
             onDestinationSelected: (i) => setState(() => idx = i),
-            destinations: [for (final s in secs) NavigationRailDestination(icon: Icon(s.icon), label: Text(s.title))],
+            destinations: [for (final s in secs) NavigationRailDestination(icon: _icon(s), label: Text(s.title))],
             trailing: Expanded(child: Align(alignment: Alignment.bottomCenter, child: Padding(padding: const EdgeInsets.only(bottom: 16), child: TextButton(onPressed: widget.onTenantView, child: const Text('عرض كحساب عميل'))))),
           ),
           const VerticalDivider(width: 1),
@@ -64,7 +92,7 @@ class _AdminShellState extends State<AdminShell> {
       appBar: AppBar(title: title, actions: actions),
       drawer: Drawer(child: SafeArea(child: ListView(children: [
         for (var i = 0; i < secs.length; i++)
-          ListTile(leading: Icon(secs[i].icon), title: Text(secs[i].title), selected: i == idx, onTap: () { setState(() => idx = i); Navigator.pop(context); }),
+          ListTile(leading: _icon(secs[i]), title: Text(secs[i].title), selected: i == idx, onTap: () { setState(() => idx = i); Navigator.pop(context); }),
       ]))),
       body: body,
     );
