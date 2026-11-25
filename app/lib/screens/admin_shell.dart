@@ -38,7 +38,7 @@ class _AdminShellState extends State<AdminShell> {
     final cur = secs.isEmpty ? null : secs[idx.clamp(0, secs.length - 1)];
     final title = Text(widget.me.isOwner ? 'لوحة مالك المنصة' : 'لوحة الإدارة');
     final actions = [
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Center(child: Text(widget.me.email, style: const TextStyle(fontSize: 12)))),
+      if (wide) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Center(child: Text(widget.me.email, style: const TextStyle(fontSize: 12)))),
       IconButton(tooltip: 'خروج', onPressed: widget.onSignOut, icon: const Icon(Icons.logout)),
     ];
     final body = cur == null
