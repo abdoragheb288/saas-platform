@@ -168,6 +168,20 @@ class SupabaseRepo implements Repo {
       _c.from('items').insert({'tenant_id': t, 'name': name, 'qty': qty});
 
   @override
-  Future<void> openTicket(String t, String s, String b) =>
-      _c.from('support_tickets').insert({'tenant_id': t, 'subject': s, 'body': b});
+  Future<void> openTicket(String t, String s, String b) async {
+    final r = await _c.from('support_tickets').insert({'tenant_id': t, 'subject': s, 'body': b}).select('id').single();
+    if (b.trim().isNotEmpty) await addTicketMessage(r['id'] as String, b, fromStaff: false);
+  }
+
+  @override
+  Future<List<Rec>> tenantTickets(String t) async =>
+      _l(await _c.from('support_tickets').select('id,subject,status,created_at').eq('tenant_id', t).order('created_at', ascending: false));
+
+  @override
+  Future<List<Rec>> ticketMessages(String id) async =>
+      _l(await _c.from('ticket_messages').select('id,from_staff,internal,body,created_at').eq('ticket_id', id).order('created_at'));
+
+  @override
+  Future<void> addTicketMessage(String id, String body, {required bool fromStaff, bool internal = false}) =>
+      _c.from('ticket_messages').insert({'ticket_id': id, 'body': body, 'from_staff': fromStaff, 'internal': internal});
 }
