@@ -105,3 +105,13 @@ Deleted tenants, invites, staff, roles and all `@example.test` users. `owner_ema
 | 21 | 2026-11-25T15:30:38 | unc@example.test | DELETE | staff_invites |
 | 22 | 2026-11-25T15:30:39 | late@example.test | INSERT | platform_staff |
 | 23 | 2026-11-25T15:30:39 | late@example.test | DELETE | staff_invites |
+
+## Deployed origin (Vercel Hobby, static bundle only): https://saas-platform-trial.vercel.app
+Added after the suite. The compiled Flutter web bundle (live Supabase URL and publishable key only, no source, no secrets) was deployed with a 1-hour access token that was deleted right after (token list checked: not present). Supabase Auth Site URL and redirect URL set to this origin.
+Driven through the real UI at the deployed origin (headless Chrome, desktop 1400x850), temporary `@example.test` identity, removed afterwards:
+- Login against live Supabase: works.
+- First-login tenant creation ("Deployed Cafe", trial plan): works, saved in the database.
+- Add inventory item through the dialog, then clear session, log in again: item still listed (it shows quantity 70 because the field's default "0" was not cleared before typing 7; a test-input slip, not an app defect).
+Not driven on the deployed origin (covered only by the API suite): ticket create/reply/internal-note UI, staff role restriction UI, owner signup and email-confirmation redirect.
+Vercel Hobby terms allow training on submitted content and personal/non-commercial use only; the team-wide "Improve models with my data" setting was switched off with the user's approval (message 17043599) and saved off after reload.
+After this run: cleanup done again (0 users, 0 tenants, 0 staff, owner_email restored, 88 audit rows kept).
