@@ -11,8 +11,9 @@ class OverviewPage extends StatelessWidget {
   Widget build(BuildContext context) => Load<Rec>(
         future: repo.stats,
         builder: (c, s, _) {
+          final narrow = MediaQuery.of(c).size.width < 600;
           Widget card(String t, String v, IconData i, Color col) => SizedBox(
-                width: 220,
+                width: narrow ? MediaQuery.of(c).size.width - 40 : 220,
                 child: Card(child: Padding(padding: const EdgeInsets.all(18), child: Row(children: [
                   CircleAvatar(backgroundColor: col.withValues(alpha: .12), child: Icon(i, color: col)),
                   const SizedBox(width: 14),
@@ -22,7 +23,7 @@ class OverviewPage extends StatelessWidget {
           return ListView(padding: const EdgeInsets.all(20), children: [
             Text('نظرة عامة', style: Theme.of(c).textTheme.headlineSmall),
             const SizedBox(height: 16),
-            Wrap(spacing: 12, runSpacing: 12, children: [
+            Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.start, children: [
               card('إجمالي العملاء', '${s['tenants']}', Icons.storefront, Colors.teal),
               card('عملاء نشطين', '${s['active']}', Icons.check_circle_outline, Colors.green),
               card('موقوفين', '${s['suspended']}', Icons.block, Colors.red),
