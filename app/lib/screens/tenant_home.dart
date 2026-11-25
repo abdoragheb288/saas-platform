@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import 'common.dart';
+import 'ticket_thread.dart';
 
 const _moduleNames = {'cashier': 'الكاشير', 'inventory': 'المخزون', 'recipes': 'الوصفات', 'purchasing': 'المشتريات', 'stocktake': 'الجرد', 'payroll': 'الرواتب', 'central_warehouse': 'المخزن المركزي'};
 
@@ -35,6 +36,8 @@ class TenantHome extends StatelessWidget {
               ]),
               const SizedBox(height: 24),
               if (t['status'] == 'active') ItemsCard(repo: repo, tenantId: t['id']),
+              const SizedBox(height: 16),
+              if (t['status'] == 'active') TicketsCard(repo: repo, tenantId: t['id']),
             ]);
           },
         ),
@@ -85,6 +88,35 @@ class ItemsCard extends StatelessWidget {
       ]),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
         FilledButton(onPressed: () { final v = num.tryParse(q.text); if (n.text.trim().isEmpty || v == null) return; Navigator.pop(ctx); guarded(c, () => repo.addItem(tenantId, n.text.trim(), v), reload); }, child: const Text('حفظ'))],
+    ));
+  }
+}
+
+class TicketsCard extends StatelessWidget {
+  const TicketsCard({super.key, required this.repo, required this.tenantId});
+  final Repo repo;
+  final String tenantId;
+  @override
+  Widget build(BuildContext context) => Load<List<Rec>>(
+        future: () => repo.tenantTickets(tenantId),
+        builder: (c, tk, reload) => Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [Expanded(child: Text('الدعم الفني', style: Theme.of(c).textTheme.titleMedium)), OutlinedButton.icon(onPressed: () => _new(c, reload), icon: const Icon(Icons.add), label: const Text('تذكرة جديدة'))]),
+          if (tk.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد تذاكر', style: TextStyle(color: Colors.grey))),
+          if (tk.isNotEmpty) Builder(builder: (_) { autoOpenTicket(c, repo, tk.first, staff: false, canReply: true); return const SizedBox.shrink(); }),
+          for (final x in tk) ListTile(dense: true, title: Text('${x['subject']}'), leading: StatusChip(x['status']), onTap: () => showTicketThread(c, repo, x, staff: false, canReply: x['status'] != 'closed')),
+        ]))),
+      );
+
+  void _new(BuildContext c, VoidCallback reload) {
+    final s = TextEditingController(), b = TextEditingController();
+    showDialog(context: c, builder: (ctx) => AlertDialog(
+      title: const Text('تذكرة دعم جديدة'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: s, decoration: const InputDecoration(labelText: 'الموضوع')),
+        TextField(controller: b, maxLines: 3, decoration: const InputDecoration(labelText: 'التفاصيل')),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+        FilledButton(onPressed: () { if (s.text.trim().isEmpty) return; Navigator.pop(ctx); guarded(c, () => repo.openTicket(tenantId, s.text.trim(), b.text.trim()), reload); }, child: const Text('إرسال'))],
     ));
   }
 }
