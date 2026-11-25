@@ -1,0 +1,182 @@
+import 'repo.dart';
+
+/// In-memory stand-in used ONLY when no Supabase URL is configured (UI preview
+/// and widget tests). It mirrors the permission rules but is NOT the security
+/// boundary: the real boundary is Postgres RLS (supabase/migrations).
+class DemoRepo implements Repo {
+  DemoRepo({String? loginAs}) : _as = loginAs;
+  String? _as;
+  @override
+  bool get isDemo => true;
+
+  static final _roles = <Rec>[
+    {'id': 'r1', 'name': 'مدير حسابات', 'permissions': ['customers.view', 'subscriptions.view', 'subscriptions.edit', 'plans.view', 'audit.view']},
+    {'id': 'r2', 'name': 'دعم فني', 'permissions': ['customers.view', 'support.view', 'support.edit']},
+  ];
+  static final _plans = <Rec>[
+    {'id': 'p1', 'code': 'basic', 'name': 'أساسي', 'price_egp': 399, 'modules': ['cashier', 'inventory'], 'limits': {'branches': 1, 'users': 3}, 'provisional': true, 'active': true},
+    {'id': 'p2', 'code': 'operations', 'name': 'تشغيل', 'price_egp': 799, 'modules': ['cashier', 'inventory', 'recipes', 'purchasing', 'stocktake'], 'limits': {'branches': 1, 'items': 5000}, 'provisional': true, 'active': true},
+    {'id': 'p3', 'code': 'business', 'name': 'أعمال', 'price_egp': 1299, 'modules': ['cashier', 'inventory', 'payroll'], 'limits': {'branches': 3, 'employees': 25}, 'provisional': true, 'active': true},
+  ];
+  final _tenants = <Rec>[
+    _t('t1', 'كافيه الندى', 'active', 'p2', 'active'),
+    _t('t2', 'مطعم السلطان', 'active', 'p1', 'trial'),
+    _t('t3', 'بيتزا الحارة', 'suspended', 'p1', 'past_due'),
+    _t('t4', 'مخبز الأمل', 'active', 'p3', 'active'),
+  ];
+  static Rec _t(String id, String n, String st, String p, String ss) {
+    final pl = _plans.firstWhere((x) => x['id'] == p);
+    return {'id': id, 'name': n, 'status': st, 'created_at': '2026-11-2${id.substring(1)}', 'plan_id': p, 'plan_name': pl['name'], 'price_egp': pl['price_egp'], 'sub_status': ss, 'period_end': '2026-12-10'};
+  }
+  final _staff = <Rec>[
+    {'user_id': 'u0', 'is_owner': true, 'active': true, 'role_id': null, 'profiles': {'email': 'owner@example.com', 'full_name': 'المالك'}, 'platform_roles': null},
+    {'user_id': 'u1', 'is_owner': false, 'active': true, 'role_id': 'r1', 'profiles': {'email': 'mona@example.com', 'full_name': 'منى'}, 'platform_roles': {'name': 'مدير حسابات'}},
+    {'user_id': 'u2', 'is_owner': false, 'active': true, 'role_id': 'r2', 'profiles': {'email': 'omar@example.com', 'full_name': 'عمر'}, 'platform_roles': {'name': 'دعم فني'}},
+  ];
+  final _audit = <Rec>[
+    {'id': 3, 'at': '2026-11-25T15:40:00', 'actor_email': 'owner@example.com', 'action': 'UPDATE', 'table_name': 'tenants', 'row_id': 't3'},
+    {'id': 2, 'at': '2026-11-25T14:10:00', 'actor_email': 'mona@example.com', 'action': 'UPDATE', 'table_name': 'subscriptions', 'row_id': 't1'},
+    {'id': 1, 'at': '2026-11-25T12:00:00', 'actor_email': 'owner@example.com', 'action': 'INSERT', 'table_name': 'platform_roles', 'row_id': 'r2'},
+  ];
+  final _tickets = <Rec>[
+    {'id': 'k1', 'subject': 'مش قادر أضيف صنف', 'body': '', 'status': 'open', 'created_at': '2026-11-25', 'tenants': {'name': 'كافيه الندى'}},
+    {'id': 'k2', 'subject': 'تغيير الباقة', 'body': '', 'status': 'pending', 'created_at': '2026-11-24', 'tenants': {'name': 'مطعم السلطان'}},
+  ];
+  final _items = <Rec>[
+    {'id': 'i1', 'name': 'لبن', 'qty': 12, 'unit': 'لتر'},
+    {'id': 'i2', 'name': 'سكر', 'qty': 40, 'unit': 'كجم'},
+  ];
+
+  Me _me(String email) {
+    final isOwner = email.startsWith('owner');
+    final s = _staff.where((x) => (x['profiles'] as Map)['email'] == email).toList();
+    if (s.isEmpty) return Me('c', email, false, false, {});
+    final role = _roles.where((r) => r['id'] == s.first['role_id']);
+    return Me(s.first['user_id'], email, isOwner, true,
+        role.isEmpty ? {} : (role.first['permissions'] as List).cast<String>().toSet());
+  }
+
+  Me get _cur => _me(_as ?? '');
+  void _need(String p) {
+    if (!_cur.can(p)) throw 'غير مسموح لك بهذا الإجراء';
+  }
+
+  void _log(String act, String tbl, String id) => _audit.insert(0, {'id': _audit.length + 1, 'at': DateTime.now().toIso8601String(), 'actor_email': _as, 'action': act, 'table_name': tbl, 'row_id': id});
+
+  @override
+  Future<Me?> currentUser() async => _as == null ? null : _cur;
+  @override
+  Future<void> signIn(String email, String password) async => _as = email;
+  @override
+  Future<void> signUp(String email, String password, String name) async => _as = email;
+  @override
+  Future<void> signOut() async => _as = null;
+  @override
+  Future<bool> claimOwner() async => false;
+  @override
+  Future<bool> claimInvite() async => false;
+
+  @override
+  Future<Rec> stats() async => {
+        'tenants': _tenants.length,
+        'active': _tenants.where((x) => x['status'] == 'active').length,
+        'suspended': _tenants.where((x) => x['status'] == 'suspended').length,
+        'trial': _tenants.where((x) => x['sub_status'] == 'trial').length,
+        'paying': _tenants.where((x) => x['sub_status'] == 'active').length,
+        'mrr': _tenants.where((x) => x['sub_status'] == 'active').fold<num>(0, (a, x) => a + x['price_egp']),
+        'open_tickets': _tickets.where((x) => x['status'] == 'open').length,
+      };
+  @override
+  Future<List<Rec>> tenants() async {
+    _need('customers.view');
+    return List.of(_tenants);
+  }
+
+  @override
+  Future<void> setTenantStatus(String id, String status) async {
+    _need('customers.edit');
+    _tenants.firstWhere((x) => x['id'] == id)['status'] = status;
+    _log('UPDATE', 'tenants', id);
+  }
+
+  @override
+  Future<List<Rec>> plans() async => List.of(_plans);
+  @override
+  Future<void> savePlan(Rec p) async {
+    _need('plans.edit');
+    _log('UPDATE', 'plans', '${p['id']}');
+  }
+
+  @override
+  Future<void> setSubscription(String t, String plan, String status) async {
+    _need('subscriptions.edit');
+    final x = _tenants.firstWhere((x) => x['id'] == t);
+    final pl = _plans.firstWhere((p) => p['id'] == plan);
+    x..['plan_id'] = plan..['plan_name'] = pl['name']..['price_egp'] = pl['price_egp']..['sub_status'] = status;
+    _log('UPDATE', 'subscriptions', t);
+  }
+
+  @override
+  Future<List<Rec>> roles() async => List.of(_roles);
+  @override
+  Future<void> saveRole(String? id, String name, List<String> perms) async {
+    if (!_cur.isOwner) throw 'للمالك فقط';
+    if (id == null) {
+      _roles.add({'id': 'r${_roles.length + 1}', 'name': name, 'permissions': perms});
+    } else {
+      _roles.firstWhere((r) => r['id'] == id)..['name'] = name..['permissions'] = perms;
+    }
+    _log('UPDATE', 'platform_roles', id ?? 'new');
+  }
+
+  @override
+  Future<List<Rec>> staff() async => List.of(_staff);
+  @override
+  Future<List<Rec>> invites() async => [];
+  @override
+  Future<void> inviteStaff(String email, String roleId) async {
+    if (!_cur.isOwner) throw 'للمالك فقط';
+    final r = _roles.firstWhere((x) => x['id'] == roleId);
+    _staff.add({'user_id': 'u${_staff.length}', 'is_owner': false, 'active': true, 'role_id': roleId, 'profiles': {'email': email, 'full_name': ''}, 'platform_roles': {'name': r['name']}});
+    _log('INSERT', 'platform_staff', email);
+  }
+
+  @override
+  Future<void> setStaffActive(String userId, String roleId, bool active) async {
+    if (!_cur.isOwner) throw 'للمالك فقط';
+    _staff.firstWhere((x) => x['user_id'] == userId)['active'] = active;
+    _log('UPDATE', 'platform_staff', userId);
+  }
+
+  @override
+  Future<List<Rec>> audit() async {
+    _need('audit.view');
+    return List.of(_audit);
+  }
+
+  @override
+  Future<List<Rec>> tickets() async {
+    _need('support.view');
+    return List.of(_tickets);
+  }
+
+  @override
+  Future<void> setTicketStatus(String id, String status) async {
+    _need('support.edit');
+    _tickets.firstWhere((x) => x['id'] == id)['status'] = status;
+  }
+
+  @override
+  Future<List<Rec>> myTenants() async => [
+        {'role': 'owner', 'tenants': {'id': 't1', 'name': 'كافيه الندى', 'status': 'active', 'subscriptions': {'status': 'active', 'current_period_end': '2026-12-10', 'plans': {'name': 'تشغيل'}}}}
+      ];
+  @override
+  Future<String> createTenant(String name, String planCode) async => 't1';
+  @override
+  Future<List<Rec>> items(String t) async => List.of(_items);
+  @override
+  Future<void> addItem(String t, String name, num qty) async =>
+      _items.add({'id': 'i${_items.length + 1}', 'name': name, 'qty': qty, 'unit': 'وحدة'});
+  @override
+  Future<void> openTicket(String t, String s, String b) async {}
+}
