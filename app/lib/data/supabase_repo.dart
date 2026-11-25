@@ -32,7 +32,8 @@ class SupabaseRepo implements Repo {
   Future<void> signUp(String e, String p, String n) =>
       _c.auth.signUp(email: e, password: p, data: {'full_name': n});
   @override
-  Future<void> signOut() => _c.auth.signOut();
+  // Local scope: only this tab/session is revoked, not the same user's other sessions.
+  Future<void> signOut() => _c.auth.signOut(scope: SignOutScope.local);
   @override
   Future<bool> claimOwner() async => (await _c.rpc('claim_platform_owner')) == true;
   @override
