@@ -53,6 +53,20 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    // Per-tab sessions: stop the auth library from broadcasting sign-in/out events to other tabs of this origin.
+    // Without this, signing in as a tenant in tab B would replace the owner session shown in tab A.
+    (function () {
+      var Native = window.BroadcastChannel;
+      if (!Native) return;
+      window.BroadcastChannel = function (name) {
+        if (typeof name === 'string' && name.indexOf('sb-') === 0) {
+          return { postMessage: function () {}, close: function () {}, addEventListener: function () {}, removeEventListener: function () {}, set onmessage(f) {}, get onmessage() { return null; } };
+        }
+        return new Native(name);
+      };
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
