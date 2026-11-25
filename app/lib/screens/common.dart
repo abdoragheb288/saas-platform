@@ -1,14 +1,16 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 String statusAr(String? s) => const {
       'active': 'نشط', 'suspended': 'موقوف', 'trial': 'تجريبي', 'past_due': 'متأخر',
       'canceled': 'ملغي', 'open': 'مفتوح', 'pending': 'قيد المتابعة', 'closed': 'مغلق',
+      'approved': 'مفعّل', 'rejected': 'محظور',
     }[s] ?? (s ?? '-');
 
 Color statusColor(String? s) => switch (s) {
-      'active' || 'closed' => Colors.green,
+      'active' || 'closed' || 'approved' => Colors.green,
       'trial' || 'pending' => Colors.orange,
-      'suspended' || 'past_due' || 'canceled' || 'open' => Colors.red,
+      'suspended' || 'past_due' || 'canceled' || 'open' || 'rejected' => Colors.red,
       _ => Colors.grey,
     };
 
@@ -24,6 +26,19 @@ class StatusChip extends StatelessWidget {
       child: Text(statusAr(s), softWrap: false, style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600)),
     );
   }
+}
+
+class UnreadBadge extends StatelessWidget {
+  const UnreadBadge(this.n, {super.key});
+  final int n;
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsetsDirectional.only(end: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        constraints: const BoxConstraints(minWidth: 22),
+        decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(12)),
+        child: Text(n > 99 ? '99+' : '$n', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+      );
 }
 
 void toast(BuildContext c, String m) =>
@@ -45,25 +60,56 @@ class Empty extends StatelessWidget {
   Widget build(BuildContext context) => Center(child: Padding(padding: const EdgeInsets.all(40), child: Text(t, style: const TextStyle(color: Colors.grey))));
 }
 
-/// Loads data once and shows loading / error / content.
+/// Loads data and shows loading / error / content. With [live], reloads quietly
+/// (keeps the current content on screen) whenever the stream emits.
 class Load<T> extends StatefulWidget {
-  const Load({super.key, required this.future, required this.builder});
+  const Load({super.key, required this.future, required this.builder, this.live});
   final Future<T> Function() future;
   final Widget Function(BuildContext, T, VoidCallback reload) builder;
+  final Stream<void> Function()? live;
   @override
   State<Load<T>> createState() => _LoadState<T>();
 }
 
 class _LoadState<T> extends State<Load<T>> {
   late Future<T> f = widget.future();
-  void reload() => setState(() => f = widget.future());
+  T? last;
+  bool has = false;
+  StreamSubscription<void>? sub;
+  Timer? debounce;
+
+  @override
+  void initState() {
+    super.initState();
+    sub = widget.live?.call().listen((_) {
+      debounce?.cancel();
+      debounce = Timer(const Duration(milliseconds: 250), () { if (mounted) reload(); });
+    });
+  }
+
+  @override
+  void dispose() {
+    debounce?.cancel();
+    sub?.cancel();
+    super.dispose();
+  }
+
+  void reload() { if (mounted) setState(() { f = widget.future(); }); }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<T>(
         future: f,
         builder: (c, s) {
-          if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-          if (s.hasError) return Empty(s.error is String ? s.error as String : 'غير مسموح أو تعذر التحميل');
-          return widget.builder(c, s.data as T, reload);
+          if (s.connectionState == ConnectionState.done && s.hasData) { last = s.data as T; has = true; }
+          if (s.connectionState != ConnectionState.done && !has) return const Center(child: CircularProgressIndicator());
+          if (s.hasError && !has) {
+            if (s.error is String) return Empty(s.error as String);
+            String? code;
+            try { code = (s.error as dynamic).code?.toString(); } catch (_) {}
+            final safe = code != null && RegExp(r'^[A-Za-z0-9_]{3,10}$').hasMatch(code) ? code : null;
+            return Empty(safe == null ? 'غير مسموح أو تعذر التحميل' : 'غير مسموح أو تعذر التحميل\n(رمز الخطأ: $safe)');
+          }
+          return widget.builder(c, (s.connectionState == ConnectionState.done && s.hasData ? s.data : last) as T, reload);
         },
       );
 }
