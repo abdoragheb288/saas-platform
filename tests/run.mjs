@@ -11,7 +11,7 @@ create function auth.uid() returns uuid language sql stable as $$ select nullif(
 create role anon nologin; create role authenticated nologin;
 grant usage on schema public, auth to anon, authenticated;
 grant execute on function auth.uid() to anon, authenticated;`);
-await admin.query(fs.readFileSync(new URL('../supabase/migrations/0001_foundation.sql', import.meta.url), 'utf8'));
+for (const f of fs.readdirSync(new URL('../supabase/migrations/', import.meta.url)).sort()) await admin.query(fs.readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
 const mk = async (e) => (await admin.query(`insert into auth.users(email) values ($1) returning id`, [e])).rows[0].id;
 const [owner, mgr, viewer, ca, cb, rando] = await Promise.all(['owner@x','mgr@x','viewer@x','a@x','b@x','r@x'].map(mk));
 // run as user inside a txn with role
@@ -71,6 +71,36 @@ await denied('billing staff cannot suspend tenant', as(mgr, async q=>{const r=aw
 await as(owner, q=>q(`update tenants set status='suspended' where id=$1`, [ta])); 
 assert.equal((await as(ca, q=>q('select * from items'))).rowCount, 0); ok('suspended tenant loses data access');
 await denied('suspended tenant cannot insert', as(ca, q=>q(`insert into items(tenant_id,name) values($1,'x')`, [ta])));
+// support flow
+const tk = (await as(ca, q=>q(`insert into support_tickets(tenant_id,subject,body) values($1,'Help','cannot add item') returning id`, [tb]).catch(e=>({err:e})))).err; assert(tk, 'cross-tenant ticket must fail');
+await as(cb, q=>q(`update tenants set status='active' where id=$1`, [tb]));
+const tid = (await as(cb, q=>q(`insert into support_tickets(tenant_id,subject,body) values($1,'Help','cannot add item') returning id`, [tb]))).rows[0].id;
+await as(cb, q=>q(`insert into ticket_messages(ticket_id,from_staff,body) values($1,false,'any news?')`, [tid]));
+await denied('tenant cannot post as staff', as(cb, q=>q(`insert into ticket_messages(ticket_id,from_staff,body) values($1,true,'fake staff reply')`, [tid])));
+await denied('tenant cannot post internal note', as(cb, q=>q(`insert into ticket_messages(ticket_id,from_staff,internal,body) values($1,false,true,'x')`, [tid])));
+await denied('other tenant cannot post on ticket', as(ca, q=>q(`insert into ticket_messages(ticket_id,from_staff,body) values($1,false,'intruder')`, [tid])));
+assert.equal((await as(ca, q=>q('select * from ticket_messages'))).rowCount, 0); assert.equal((await as(ca, q=>q('select * from support_tickets where id=$1',[tid]))).rowCount, 0);
+const supportRole = (await as(owner, q=>q(`insert into platform_roles(name,permissions) values('Support','{customers.view,support.view,support.edit}') returning id`))).rows[0].id;
+const sup = await mk('sup@x'); await as(owner, q=>q('select owner_set_staff($1,$2,true)', [sup, supportRole]));
+await denied('view-only staff cannot reply', as(viewer, q=>q(`insert into ticket_messages(ticket_id,from_staff,body) values($1,true,'hi')`, [tid])));
+await as(sup, q=>q(`insert into ticket_messages(ticket_id,from_staff,body) values($1,true,'looking into it')`, [tid]));
+await as(sup, q=>q(`insert into ticket_messages(ticket_id,from_staff,internal,body) values($1,true,true,'check plan limits')`, [tid]));
+await as(sup, q=>q(`update support_tickets set status='pending' where id=$1`, [tid]));
+const seenByTenant = (await as(cb, q=>q('select body from ticket_messages where ticket_id=$1 order by created_at',[tid]))).rows.map(r=>r.body);
+assert.deepEqual(seenByTenant, ['any news?','looking into it']); ok('tenant sees public thread only, never internal notes');
+assert.equal((await as(sup, q=>q('select * from ticket_messages where ticket_id=$1',[tid]))).rowCount, 3);
+await denied('messages cannot be edited', as(sup, q=>q(`update ticket_messages set body='edited'`)));
+await denied('tenant cannot close or edit ticket status', as(cb, q=>q(`update support_tickets set status='closed' where id=$1`, [tid])));
+const au = (await as(owner, q=>q(`select actor_email, action, table_name, new_data->>'status' st from audit_log where table_name in ('support_tickets','ticket_messages') order by id`))).rows;
+assert(au.some(x=>x.table_name==='support_tickets' && x.action==='UPDATE' && x.actor_email==='sup@x' && x.st==='pending')); assert(au.filter(x=>x.table_name==='ticket_messages').length===3); ok('support flow audited with actor');
+// hostile unconfirmed signup with an invited address
+await as(owner, q=>q('select owner_invite_staff($1,$2)', ['invitee@x', roleM]));
+const inv = await mk('invitee@x'); await admin.query(`update auth.users set email_confirmed_at=null where id=$1`, [inv]);
+assert.equal((await as(inv, q=>q('select claim_staff_invite() r'))).rows[0].r, false);
+assert.equal((await admin.query(`select 1 from platform_staff where user_id=$1`, [inv])).rowCount, 0);
+assert.equal((await admin.query(`select 1 from staff_invites where email='invitee@x'`)).rowCount, 1); ok('unconfirmed invited address cannot gain staff; invite stays pending');
+await admin.query(`update auth.users set email_confirmed_at=now() where id=$1`, [inv]);
+assert.equal((await as(inv, q=>q('select claim_staff_invite() r'))).rows[0].r, true); ok('confirmed invited address becomes staff');
 // deactivate staff
 await as(owner, q=>q('select owner_set_staff($1,$2,false)', [mgr, roleM]));
 await denied('deactivated staff loses access', as(mgr, async q=>{const r=await q(`update subscriptions set status='canceled'`); if(!r.rowCount) throw new Error('0 rows updated');}));
