@@ -1,0 +1,90 @@
+import 'package:material_ui/material_ui.dart';
+import '../data/repo.dart';
+import 'common.dart';
+
+const _moduleNames = {'cashier': 'الكاشير', 'inventory': 'المخزون', 'recipes': 'الوصفات', 'purchasing': 'المشتريات', 'stocktake': 'الجرد', 'payroll': 'الرواتب', 'central_warehouse': 'المخزن المركزي'};
+
+class TenantHome extends StatelessWidget {
+  const TenantHome({super.key, required this.repo, required this.me, required this.onSignOut, this.onBack});
+  final Repo repo;
+  final Me me;
+  final VoidCallback onSignOut;
+  final VoidCallback? onBack;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('حساب النشاط'), actions: [
+          if (onBack != null) TextButton(onPressed: onBack, child: const Text('رجوع للإدارة')),
+          IconButton(onPressed: onSignOut, icon: const Icon(Icons.logout), tooltip: 'خروج'),
+        ]),
+        body: Load<List<Rec>>(
+          future: repo.myTenants,
+          builder: (c, list, reload) {
+            if (list.isEmpty) return _Create(repo: repo, onDone: reload);
+            final t = list.first['tenants'] as Map;
+            final sub = (t['subscriptions'] is List ? ((t['subscriptions'] as List).isEmpty ? null : (t['subscriptions'] as List).first) : t['subscriptions']) as Map?;
+            return ListView(padding: const EdgeInsets.all(20), children: [
+              Text('${t['name']}', style: Theme.of(c).textTheme.headlineSmall),
+              const SizedBox(height: 6),
+              Row(children: [StatusChip(t['status']), const SizedBox(width: 8), Text('الباقة: ${(sub?['plans'] as Map?)?['name'] ?? '-'}'), const SizedBox(width: 8), StatusChip(sub?['status'])]),
+              if (t['status'] == 'suspended') const Padding(padding: EdgeInsets.only(top: 12), child: Text('الحساب موقوف. تواصل مع الدعم.', style: TextStyle(color: Colors.red))),
+              const SizedBox(height: 20),
+              Text('الوحدات', style: Theme.of(c).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Wrap(spacing: 10, runSpacing: 10, children: [
+                for (final m in _moduleNames.entries) Chip(avatar: const Icon(Icons.extension, size: 16), label: Text(m.value)),
+              ]),
+              const SizedBox(height: 24),
+              if (t['status'] == 'active') ItemsCard(repo: repo, tenantId: t['id']),
+            ]);
+          },
+        ),
+      );
+}
+
+class _Create extends StatefulWidget {
+  const _Create({required this.repo, required this.onDone});
+  final Repo repo;
+  final VoidCallback onDone;
+  @override
+  State<_Create> createState() => _CreateState();
+}
+
+class _CreateState extends State<_Create> {
+  final name = TextEditingController();
+  @override
+  Widget build(BuildContext context) => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380), child: Card(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('ابدأ بإنشاء حساب نشاطك (تجربة 14 يوم)'),
+        const SizedBox(height: 12),
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم النشاط', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        FilledButton(onPressed: () { if (name.text.trim().isEmpty) return; guarded(context, () => widget.repo.createTenant(name.text.trim(), 'basic'), widget.onDone); }, child: const Text('إنشاء')),
+      ])))));
+}
+
+class ItemsCard extends StatelessWidget {
+  const ItemsCard({super.key, required this.repo, required this.tenantId});
+  final Repo repo;
+  final String tenantId;
+  @override
+  Widget build(BuildContext context) => Load<List<Rec>>(
+        future: () => repo.items(tenantId),
+        builder: (c, items, reload) => Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [Expanded(child: Text('أصناف المخزون', style: Theme.of(c).textTheme.titleMedium)), FilledButton.icon(onPressed: () => _add(c, reload), icon: const Icon(Icons.add), label: const Text('صنف'))]),
+          if (items.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد أصناف بعد', style: TextStyle(color: Colors.grey))),
+          for (final i in items) ListTile(dense: true, title: Text('${i['name']}'), trailing: Text('${i['qty']} ${i['unit'] ?? ''}')),
+        ]))),
+      );
+
+  void _add(BuildContext c, VoidCallback reload) {
+    final n = TextEditingController(), q = TextEditingController(text: '0');
+    showDialog(context: c, builder: (ctx) => AlertDialog(
+      title: const Text('صنف جديد'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: n, decoration: const InputDecoration(labelText: 'الاسم')),
+        TextField(controller: q, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الكمية')),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+        FilledButton(onPressed: () { final v = num.tryParse(q.text); if (n.text.trim().isEmpty || v == null) return; Navigator.pop(ctx); guarded(c, () => repo.addItem(tenantId, n.text.trim(), v), reload); }, child: const Text('حفظ'))],
+    ));
+  }
+}
