@@ -32,8 +32,12 @@ class TenantHome extends StatelessWidget {
               Text('الوحدات', style: Theme.of(c).textTheme.titleMedium),
               const SizedBox(height: 8),
               Wrap(spacing: 10, runSpacing: 10, children: [
-                for (final m in _moduleNames.entries) Chip(avatar: const Icon(Icons.extension, size: 16), label: Text(m.value)),
+                for (final m in _moduleNames.entries)
+                  m.key == 'inventory'
+                      ? Chip(avatar: const Icon(Icons.check_circle, size: 16, color: Colors.green), label: Text('${m.value} (متاح)'))
+                      : Chip(avatar: const Icon(Icons.lock_clock, size: 16), label: Text('${m.value} (غير متاح بعد)', style: const TextStyle(color: Colors.grey))),
               ]),
+              const Padding(padding: EdgeInsets.only(top: 6), child: Text('وحدة المخزون فقط مفعلة في هذه النسخة التجريبية. باقي الوحدات لم تُبنَ بعد.', style: TextStyle(color: Colors.grey, fontSize: 12))),
               const SizedBox(height: 24),
               if (t['status'] == 'active') ItemsCard(repo: repo, tenantId: t['id']),
               const SizedBox(height: 16),
