@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data/demo_repo.dart';
 import 'data/repo.dart';
+import 'data/tab_session.dart';
 import 'data/supabase_repo.dart';
 import 'screens/auth_gate.dart';
 
@@ -14,7 +15,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   Repo repo;
   if (_url.isNotEmpty && _anon.isNotEmpty) {
-    await Supabase.initialize(url: _url, publishableKey: _anon);
+    await Supabase.initialize(url: _url, publishableKey: _anon, authOptions: FlutterAuthClientOptions(localStorage: tabSessionStorage()));
     repo = SupabaseRepo();
   } else if (_demoOn) {
     repo = DemoRepo(loginAs: _demoUser.isEmpty ? null : _demoUser);
