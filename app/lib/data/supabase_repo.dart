@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'repo.dart';
 
@@ -14,15 +15,18 @@ class SupabaseRepo implements Repo {
     if (u == null) return null;
     final s = await _c
         .from('platform_staff')
-        .select('is_owner, active, platform_roles(permissions)')
+        .select('is_owner, active, permissions, platform_roles(permissions)')
         .eq('user_id', u.id)
         .maybeSingle();
-    final active = s != null && s['active'] == true;
+    final prof = await _c.from('profiles').select('status').eq('id', u.id).maybeSingle();
+    final status = (prof?['status'] as String?) ?? 'pending';
+    final active = s != null && s['active'] == true && status == 'approved';
     final role = s?['platform_roles'] as Map?;
     final perms = <String>{
-      if (active && role != null) ...(role['permissions'] as List).cast<String>()
+      if (active && s['permissions'] != null) ...(s['permissions'] as List).cast<String>()
+      else if (active && role != null) ...(role['permissions'] as List).cast<String>()
     };
-    return Me(u.id, u.email ?? '', active && s['is_owner'] == true, active, perms);
+    return Me(u.id, u.email ?? '', active && s['is_owner'] == true, active, perms, status);
   }
 
   @override
@@ -120,9 +124,18 @@ class SupabaseRepo implements Repo {
   }
 
   @override
-  Future<List<Rec>> staff() async => _l(await _c
-      .from('platform_staff')
-      .select('user_id,is_owner,active,role_id,profiles(email,full_name),platform_roles(name)'));
+  Future<List<Rec>> staff() async {
+    // platform_staff has no foreign key to profiles (it points at auth.users), so PostgREST
+    // cannot embed profiles; join the two lists here instead.
+    final rows = _l(await _c
+        .from('platform_staff')
+        .select('user_id,is_owner,active,role_id,permissions,tasks,platform_roles(name,permissions)'));
+    if (rows.isEmpty) return rows;
+    final ids = rows.map((r) => '${r['user_id']}').toList();
+    final profs = _l(await _c.from('profiles').select('id,email,full_name').inFilter('id', ids));
+    final byId = {for (final p in profs) '${p['id']}': {'email': p['email'], 'full_name': p['full_name']}};
+    return [for (final r in rows) {...r, 'profiles': byId['${r['user_id']}']}];
+  }
 
   @override
   Future<List<Rec>> invites() async => _l(await _c.from('staff_invites').select('email,platform_roles(name)'));
@@ -131,6 +144,24 @@ class SupabaseRepo implements Repo {
   Future<void> inviteStaff(String email, String roleId) =>
       _c.rpc('owner_invite_staff', params: {'p_email': email, 'p_role': roleId});
 
+  Future<void> _staffAdmin(Map<String, dynamic> body) async {
+    try {
+      await _c.functions.invoke('staff-admin', body: body);
+    } on FunctionException catch (e) {
+      final d = e.details;
+      throw (d is Map && d['error'] != null) ? '${d['error']}' : 'تعذر تنفيذ الطلب (${e.status})';
+    }
+  }
+
+  @override
+  Future<void> createStaff(String email, String password, String name, String roleId, List<String> perms, String tasks) =>
+      _staffAdmin({'action': 'create', 'email': email, 'password': password, 'name': name, 'role': roleId, 'perms': perms, 'tasks': tasks});
+  @override
+  Future<void> resetStaffPassword(String userId, String password) =>
+      _staffAdmin({'action': 'reset', 'user_id': userId, 'password': password});
+  @override
+  Future<void> setStaffAccess(String userId, String roleId, List<String> perms, String tasks, bool active) =>
+      _c.rpc('owner_set_staff_access', params: {'p_user': userId, 'p_role': roleId, 'p_perms': perms, 'p_tasks': tasks, 'p_active': active});
   @override
   Future<void> setStaffActive(String userId, String roleId, bool active) =>
       _c.rpc('owner_set_staff', params: {'p_user': userId, 'p_role': roleId, 'p_active': active});
@@ -142,13 +173,62 @@ class SupabaseRepo implements Repo {
   @override
   Future<List<Rec>> tickets() async => _l(await _c
       .from('support_tickets')
-      .select('id,subject,body,status,created_at,tenants(name)')
+      .select('id,subject,body,status,created_at,assigned_to,tenants(name)')
       .order('created_at', ascending: false));
 
   @override
   Future<void> setTicketStatus(String id, String status) async {
     final r = await _c.from('support_tickets').update({'status': status}).eq('id', id).select();
     if ((r as List).isEmpty) throw 'غير مسموح لك بهذا الإجراء';
+  }
+
+  @override
+  Future<List<Rec>> supportAgents() async => _l(await _c.rpc('support_agents'));
+
+  @override
+  Future<void> assignTicket(String ticketId, String? userId) async {
+    final r = await _c.from('support_tickets').update({'assigned_to': userId}).eq('id', ticketId).select();
+    if ((r as List).isEmpty) throw 'غير مسموح لك بهذا الإجراء';
+  }
+
+  @override
+  Future<Rec> reportSummary() async => Map<String, dynamic>.from(await _c.rpc('report_summary') as Map);
+
+  @override
+  Future<List<Rec>> accounts() async =>
+      _l(await _c.from('profiles').select('id,email,full_name,status,created_at').order('created_at', ascending: false));
+
+  @override
+  Future<void> decideAccount(String userId, String status) =>
+      _c.rpc('decide_account', params: {'p_user': userId, 'p_status': status});
+
+  @override
+  Future<Map<String, int>> ticketUnread() async => {
+        for (final r in _l(await _c.rpc('ticket_unread'))) r['ticket_id'] as String: (r['n'] as num).toInt(),
+      };
+
+  @override
+  Future<void> markTicketRead(String ticketId) => _c.rpc('mark_ticket_read', params: {'t': ticketId});
+
+  @override
+  Stream<void> changes(List<String> tables) {
+    late final StreamController<void> ctl;
+    RealtimeChannel? ch;
+    ctl = StreamController<void>(
+      onListen: () {
+        final c = _c.channel('rt-${DateTime.now().microsecondsSinceEpoch}');
+        for (final t in tables) {
+          c.onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: t, callback: (_) => ctl.add(null));
+        }
+        c.subscribe();
+        ch = c;
+      },
+      onCancel: () async {
+        final c = ch;
+        if (c != null) await _c.removeChannel(c);
+      },
+    );
+    return ctl.stream;
   }
 
   @override
@@ -180,7 +260,7 @@ class SupabaseRepo implements Repo {
 
   @override
   Future<List<Rec>> ticketMessages(String id) async =>
-      _l(await _c.from('ticket_messages').select('id,from_staff,internal,body,created_at').eq('ticket_id', id).order('created_at'));
+      _l(await _c.from('ticket_messages').select('id,author,author_name,from_staff,internal,body,created_at').eq('ticket_id', id).order('created_at'));
 
   @override
   Future<void> addTicketMessage(String id, String body, {required bool fromStaff, bool internal = false}) =>
