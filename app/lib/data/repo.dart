@@ -19,7 +19,9 @@ class Me {
   final bool isOwner;
   final bool isStaff;
   final Set<String> perms;
-  const Me(this.id, this.email, this.isOwner, this.isStaff, this.perms);
+  /// Account approval decided by the platform owner: pending | approved | rejected.
+  final String status;
+  const Me(this.id, this.email, this.isOwner, this.isStaff, this.perms, [this.status = 'approved']);
   bool can(String p) => isOwner || perms.contains(p);
 }
 
@@ -47,9 +49,27 @@ abstract class Repo {
   Future<List<Rec>> invites();
   Future<void> inviteStaff(String email, String roleId);
   Future<void> setStaffActive(String userId, String roleId, bool active);
+  Future<void> createStaff(String email, String password, String name, String roleId, List<String> perms, String tasks);
+  Future<void> resetStaffPassword(String userId, String password);
+  Future<void> setStaffAccess(String userId, String roleId, List<String> perms, String tasks, bool active);
   Future<List<Rec>> audit();
   Future<List<Rec>> tickets();
   Future<void> setTicketStatus(String id, String status);
+
+  // ticket assignment, reports
+  Future<List<Rec>> supportAgents();
+  Future<void> assignTicket(String ticketId, String? userId);
+  Future<Rec> reportSummary();
+
+  // account approval (owner / customers.edit)
+  Future<List<Rec>> accounts();
+  Future<void> decideAccount(String userId, String status);
+
+  // support: unread counts (per signed-in person) and live updates
+  Future<Map<String, int>> ticketUnread();
+  Future<void> markTicketRead(String ticketId);
+  /// Emits whenever one of the tables changes (Supabase Realtime; RLS-filtered per user).
+  Stream<void> changes(List<String> tables);
 
   // tenant side
   Future<List<Rec>> myTenants();
