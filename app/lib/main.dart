@@ -5,6 +5,7 @@ import 'data/repo.dart';
 import 'data/tab_session.dart';
 import 'data/supabase_repo.dart';
 import 'screens/auth_gate.dart';
+import 'theme.dart';
 
 const _url = String.fromEnvironment('SUPABASE_URL');
 const _anon = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -34,22 +35,12 @@ class PlatformApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'منصة الإدارة',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F766E)),
-          visualDensity: VisualDensity.adaptivePlatformDensity,
-        ),
+        theme: Ds.theme(),
         builder: (c, w) => Directionality(
           textDirection: TextDirection.rtl,
           child: Column(children: [
             if (repo.isDemo)
-              Container(
-                width: double.infinity,
-                color: Colors.orange.shade700,
-                padding: const EdgeInsets.all(6),
-                child: const Text('وضع المعاينة: بيانات تجريبية محلية وليست النظام الفعلي ولا تعتمد على الصلاحيات الحقيقية',
-                    textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 12, decoration: TextDecoration.none)),
-              ),
+              Material(color: Ds.warnSoft, child: SafeArea(bottom: false, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), child: const Text('وضع المعاينة: بيانات تجريبية محلية وليست النظام الفعلي ولا تعتمد على الصلاحيات الحقيقية', textAlign: TextAlign.center, style: TextStyle(color: Ds.warn, fontSize: 12, fontWeight: FontWeight.w700))))),
             Expanded(child: w!),
           ]),
         ),
