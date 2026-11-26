@@ -19,7 +19,8 @@ String receiptText(Rec order, {String business = ''}) {
   b.writeln('--------------');
   for (final i in items) {
     final q = i['qty'] as num, p = i['unit_price'] as num;
-    b.writeln('${i['name']} × ${q % 1 == 0 ? q.toInt() : q}  ${money(q * p)} ج');
+    // isolates keep a Latin item name from reordering the digits and the currency sign in right-to-left text
+    b.writeln('\u2068${i['name']} × ${q % 1 == 0 ? q.toInt() : q}\u2069  \u2068${money(q * p)} ج\u2069');
   }
   b.writeln('--------------');
   b.writeln('المجموع: ${money(sub)} ج');
