@@ -257,6 +257,7 @@ class SupabaseRepo implements Repo {
     'already received': 'الأمر اتستلم قبل كده',
     'order cancelled': 'الأمر ملغي',
     'unknown supplier': 'المورد غير موجود',
+    'invalid category': 'اكتب الفئة (لحد 40 حرف)',
     'invalid reason': 'اكتب السبب (لحد 150 حرف)',
     'order already paid': 'الطلب ده اتسجل له تحصيل بطريقة تانية',
     'order is cancelled': 'الطلب ملغي',
@@ -743,4 +744,19 @@ class SupabaseRepo implements Repo {
   @override
   Future<List<Rec>> supplierBalances(String t) => _order(() async =>
       _l(await _c.rpc('supplier_balances', params: {'p_tenant': t})));
+
+  @override
+  Future<List<Rec>> expenses(String t) async => _l(await _c.from('expenses')
+      .select('id,amount,category,note,spent_on,voided_at').eq('tenant_id', t).order('spent_on', ascending: false).order('created_at', ascending: false).limit(200));
+
+  @override
+  Future<String> recordExpense(String t, num amount, String category, String? note, String key) => _order(() async =>
+      (await _c.rpc('record_expense', params: {'p_tenant': t, 'p_amount': amount, 'p_category': category, 'p_note': note, 'p_day': null, 'p_key': key})) as String);
+
+  @override
+  Future<void> voidExpense(String id) => _order(() => _c.rpc('void_expense', params: {'p_expense': id}));
+
+  @override
+  Future<Rec> expenseReport(String t) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('expense_report', params: {'p_tenant': t, 'p_from': null, 'p_to': null}) as Map));
 }

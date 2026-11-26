@@ -201,4 +201,12 @@ abstract class Repo {
   Future<void> paySupplier(String tenantId, String supplierId, num amount, String? note, String key);
   /// Per supplier: supplier_id, name, purchased, paid, balance.
   Future<List<Rec>> supplierBalances(String tenantId);
+
+  // expenses (owner / manager; needs the expenses feature on)
+  /// Newest first: id, amount, category, note, spent_on, voided_at.
+  Future<List<Rec>> expenses(String tenantId);
+  Future<String> recordExpense(String tenantId, num amount, String category, String? note, String key);
+  Future<void> voidExpense(String id);
+  /// {total, count, by_category: [{category, total}]} without voided rows.
+  Future<Rec> expenseReport(String tenantId);
 }

@@ -942,4 +942,37 @@ class DemoRepo implements Repo {
       return {'supplier_id': s['id'], 'name': s['name'], 'purchased': bought, 'paid': paid, 'balance': bought - paid};
     }(),
   ];
+
+  final _expenses = <Rec>[];
+
+  @override
+  Future<List<Rec>> expenses(String t) async => List.of(_expenses);
+
+  @override
+  Future<String> recordExpense(String t, num amount, String category, String? note, String key) async {
+    final prior = _expenses.where((e) => e['client_key'] == key);
+    if (prior.isNotEmpty) return prior.first['id'] as String;
+    if (amount <= 0) throw 'المبلغ غير صالح';
+    if (category.trim().isEmpty) throw 'اكتب الفئة';
+    final id = 'x${_expenses.length + 1}';
+    _expenses.insert(0, {'id': id, 'amount': amount, 'category': category.trim(), 'note': note, 'spent_on': DateTime.now().toIso8601String().substring(0, 10), 'voided_at': null, 'client_key': key});
+    _bus.add(null);
+    return id;
+  }
+
+  @override
+  Future<void> voidExpense(String id) async {
+    final i = _expenses.indexWhere((e) => e['id'] == id);
+    if (i >= 0) _expenses[i] = {..._expenses[i], 'voided_at': DateTime.now().toIso8601String()};
+    _bus.add(null);
+  }
+
+  @override
+  Future<Rec> expenseReport(String t) async {
+    final live = _expenses.where((e) => e['voided_at'] == null);
+    final by = <String, num>{};
+    for (final e in live) { by[e['category'] as String] = (by[e['category']] ?? 0) + (e['amount'] as num); }
+    final list = by.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    return {'total': live.fold<num>(0, (a, e) => a + (e['amount'] as num)), 'count': live.length, 'by_category': [for (final e in list) {'category': e.key, 'total': e.value}]};
+  }
 }
