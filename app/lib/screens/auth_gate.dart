@@ -41,7 +41,7 @@ class _AuthGateState extends State<AuthGate> {
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (loading) return const Scaffold(body: SkelList());
     final m = me;
     if (m == null) return LoginScreen(repo: widget.repo, onDone: _load);
     Future<void> out() async {
@@ -92,43 +92,49 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Reveal(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Center(child: Container(
-                  width: 72, height: 72,
-                  decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Ds.primary, Ds.primaryDark]), borderRadius: BorderRadius.circular(22), boxShadow: [BoxShadow(color: Ds.primary.withValues(alpha: .3), blurRadius: 18, offset: const Offset(0, 8))]),
-                  child: const Icon(Icons.local_cafe_rounded, color: Colors.white, size: 36),
-                )),
-                const SizedBox(height: 14),
-                const Text('منصة الإدارة', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Ds.primaryDark)),
-                const Text('الطلبات والكاشير والمخزون في مكان واحد', textAlign: TextAlign.center, style: TextStyle(color: Ds.muted, height: 1.6)),
-                const SizedBox(height: 18),
-                Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
+        backgroundColor: Ds.ink,
+        body: Stack(children: [
+          Positioned.fill(child: CustomPaint(painter: LoginArt())),
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text(signup ? 'إنشاء حساب' : 'تسجيل الدخول', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800), textAlign: TextAlign.center),
-                  if (widget.repo.isDemo) const Padding(padding: EdgeInsets.only(top: 8), child: Notice('وضع المعاينة: بيانات تجريبية بدون سيرفر', kind: 'warn')),
-                  const SizedBox(height: 16),
-                  if (signup) ...[TextField(controller: name, decoration: const InputDecoration(labelText: 'الاسم', prefixIcon: Icon(Icons.person_outline))), const SizedBox(height: 12)],
-                  TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد الإلكتروني', prefixIcon: Icon(Icons.mail_outline))),
-                  const SizedBox(height: 12),
-                  TextField(controller: pass, obscureText: true, onSubmitted: (_) => _go(), decoration: const InputDecoration(labelText: 'كلمة المرور', prefixIcon: Icon(Icons.lock_outline))),
-                  if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Notice(err!, kind: err!.startsWith('تم') ? 'success' : 'danger')),
-                  const SizedBox(height: 20),
-                  FilledButton(onPressed: busy ? null : _go, child: Text(signup ? 'إنشاء الحساب' : 'دخول')),
-                  TextButton(onPressed: () => setState(() => signup = !signup), child: Text(signup ? 'عندي حساب' : 'حساب جديد')),
-                ]),
-              )),
-              ])),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Reveal(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Row(children: [
+                      Container(width: 46, height: 46, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15)), child: const Icon(Icons.local_cafe_rounded, color: Ds.primary, size: 26)),
+                      const SizedBox(width: 12),
+                      const Text('منصة الإدارة', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Colors.white)),
+                    ]),
+                    const SizedBox(height: 22),
+                    const Text('شغّل مطعمك أو كافيهك من مكان واحد', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: Colors.white, height: 1.4)),
+                    const SizedBox(height: 6),
+                    const Text('الطلبات والكاشير والمخزون', style: TextStyle(color: Color(0xFFB5B9D6), height: 1.6, fontSize: 15)),
+                    const SizedBox(height: 22),
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(color: Ds.card, borderRadius: BorderRadius.circular(28), boxShadow: Ds.e2),
+                      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Text(signup ? 'إنشاء حساب' : 'تسجيل الدخول', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                        if (widget.repo.isDemo) const Padding(padding: EdgeInsets.only(top: 8), child: Notice('وضع المعاينة: بيانات تجريبية بدون سيرفر', kind: 'warn')),
+                        const SizedBox(height: 16),
+                        if (signup) ...[TextField(controller: name, decoration: const InputDecoration(labelText: 'الاسم', prefixIcon: Icon(Icons.person_outline))), const SizedBox(height: 12)],
+                        TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد الإلكتروني', prefixIcon: Icon(Icons.mail_outline))),
+                        const SizedBox(height: 12),
+                        TextField(controller: pass, obscureText: true, onSubmitted: (_) => _go(), decoration: const InputDecoration(labelText: 'كلمة المرور', prefixIcon: Icon(Icons.lock_outline))),
+                        if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Notice(err!, kind: err!.startsWith('تم') ? 'success' : 'danger')),
+                        const SizedBox(height: 20),
+                        FilledButton(onPressed: busy ? null : _go, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54), backgroundColor: Ds.primary), child: busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Text(signup ? 'إنشاء الحساب' : 'دخول')),
+                        TextButton(onPressed: () => setState(() => signup = !signup), child: Text(signup ? 'عندي حساب' : 'حساب جديد')),
+                      ]),
+                    ),
+                  ])),
+                ),
+              ),
             ),
           ),
-        ),
+        ]),
       );
 }
 

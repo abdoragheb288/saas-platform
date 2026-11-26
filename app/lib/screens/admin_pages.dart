@@ -14,12 +14,18 @@ class OverviewPage extends StatelessWidget {
         builder: (c, s, _) {
           final narrow = MediaQuery.of(c).size.width < 600;
           Widget card(String t, String v, IconData i, Color col) => SizedBox(
-                width: narrow ? MediaQuery.of(c).size.width - 40 : 220,
-                child: Reveal(child: Card(child: Padding(padding: const EdgeInsets.all(18), child: Row(children: [
-                  CircleAvatar(backgroundColor: col.withValues(alpha: .12), child: Icon(i, color: col)),
-                  const SizedBox(width: 14),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(v, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)), Text(t, style: const TextStyle(color: Ds.muted))])),
-                ])))),
+                width: narrow ? (MediaQuery.of(c).size.width - 52) / 2 : 220,
+                child: Reveal(child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(color: Ds.card, borderRadius: BorderRadius.circular(Ds.rCard), boxShadow: Ds.e1),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Container(width: 38, height: 38, decoration: BoxDecoration(color: col.withValues(alpha: .11), borderRadius: BorderRadius.circular(12)), child: Icon(i, size: 20, color: col)),
+                    const SizedBox(height: 14),
+                    FittedBox(fit: BoxFit.scaleDown, child: Text(v, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, height: 1.1))),
+                    const SizedBox(height: 2),
+                    Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Ds.muted, fontSize: 13, fontWeight: FontWeight.w500)),
+                  ]),
+                )),
               );
           return ListView(padding: const EdgeInsets.all(20), children: [
             Text('نظرة عامة', style: Theme.of(c).textTheme.headlineSmall),

@@ -32,7 +32,7 @@ class TenantHome extends StatelessWidget {
             final account = ListView(padding: const EdgeInsets.all(20), children: [
               Container(
                 padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Ds.primary, Ds.primaryDark]), borderRadius: BorderRadius.circular(Ds.rCard + 4)),
+                decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF312E81), Color(0xFF12142B)]), borderRadius: BorderRadius.circular(Ds.rCard + 6), boxShadow: Ds.e2),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('${t['name']}', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 8),
@@ -48,12 +48,26 @@ class TenantHome extends StatelessWidget {
               const SizedBox(height: 20),
               Text('الوحدات', style: Theme.of(c).textTheme.titleMedium),
               const SizedBox(height: 8),
-              Wrap(spacing: 10, runSpacing: 10, children: [
-                for (final m in _moduleNames.entries)
-                  (m.key == 'inventory' || m.key == 'cashier' || (m.key == 'recipes' && hasRecipes))
-                      ? Chip(backgroundColor: Ds.successSoft, side: BorderSide.none, avatar: const Icon(Icons.check_circle, size: 16, color: Ds.success), label: Text('${m.value} (متاح)', style: const TextStyle(color: Ds.success, fontWeight: FontWeight.w700)))
-                      : Chip(avatar: const Icon(Icons.lock_clock, size: 16), label: Text('${m.value} (غير متاح بعد)', style: const TextStyle(color: Ds.muted))),
-              ]),
+              Container(
+                decoration: BoxDecoration(color: Ds.card, borderRadius: BorderRadius.circular(Ds.rCard), boxShadow: Ds.e1),
+                child: Column(children: [
+                  for (final (i, m) in _moduleNames.entries.indexed) ...[
+                    if (i > 0) const Divider(indent: 16, endIndent: 16),
+                    Builder(builder: (_) {
+                      final on = m.key == 'inventory' || m.key == 'cashier' || (m.key == 'recipes' && hasRecipes);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        child: Row(children: [
+                          Container(width: 36, height: 36, decoration: BoxDecoration(color: on ? Ds.primarySoft : Ds.alt, borderRadius: BorderRadius.circular(12)), child: Icon(on ? Icons.check_rounded : Icons.lock_outline, size: 19, color: on ? Ds.primary : Ds.muted)),
+                          const SizedBox(width: 12),
+                          Expanded(child: Text(m.value, style: TextStyle(fontWeight: FontWeight.w600, color: on ? Ds.ink : Ds.muted))),
+                          Text(on ? 'متاح' : 'غير متاح بعد', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: on ? Ds.primary : Ds.muted)),
+                        ]),
+                      );
+                    }),
+                  ],
+                ]),
+              ),
               const Padding(padding: EdgeInsets.only(top: 6), child: Text('المتاح في هذه النسخة التجريبية: التصنيفات والمنتجات، المواد الخام وحركة المخزون (والوصفات لو باقتك فيها وحدة الوصفات)، مسار الطلب والتحضير والكاشير وتقرير اليوم. باقي الوحدات لم تُبنَ بعد.', style: TextStyle(color: Ds.muted, fontSize: 12))),
               const SizedBox(height: 24),
               if (t['status'] == 'active' && !(hasCashier && hasInventory)) ItemsCard(repo: repo, tenantId: t['id']),

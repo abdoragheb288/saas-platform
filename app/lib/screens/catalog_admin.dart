@@ -121,10 +121,11 @@ class _ProductsViewState extends State<_ProductsView> {
           ]),
         ),
         for (final m in sec.items)
-          Card(
-            margin: const EdgeInsets.only(bottom: 6),
+          Reveal(child: Card(
+            margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
-              title: Text('${m['name']}', style: TextStyle(color: m['active'] == true ? null : Ds.muted)),
+              leading: Mono('${m['name']}'),
+              title: Text('${m['name']}', style: TextStyle(fontWeight: FontWeight.w600, color: m['active'] == true ? null : Ds.muted)),
               subtitle: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 Text('${money(m['price'] as num)} ج'),
                 if (widget.hasRecipes) ..._recipeInfo(m['id'] as String, d.recipes, matsById),
@@ -133,7 +134,7 @@ class _ProductsViewState extends State<_ProductsView> {
               trailing: const Icon(Icons.edit_outlined),
               onTap: () => _edit(m),
             ),
-          ),
+          )),
       ],
       if (d.menu.isNotEmpty && sections.isEmpty) const Empty('مفيش منتجات مطابقة'),
     ]);
@@ -367,15 +368,16 @@ class _CategoriesView extends StatelessWidget {
         const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('التصنيفات بتقسّم شاشة الطلب وقائمة المنتجات (مثلًا: مشروبات ساخنة، مخبوزات).', style: TextStyle(color: Ds.muted, fontSize: 12))),
         if (data.cats.isEmpty) const Empty('لسه مفيش تصنيفات'),
         for (final c in data.cats)
-          Card(
-            margin: const EdgeInsets.only(bottom: 6),
+          Reveal(child: Card(
+            margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
-              title: Text('${c['name']}'),
+              leading: Mono('${c['name']}'),
+              title: Text('${c['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text('${data.menu.where((m) => m['category_id'] == c['id']).length} منتج'),
               onTap: () => _edit(context, c),
               trailing: IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'حذف التصنيف', onPressed: () => _delete(context, c, data.menu.where((m) => m['category_id'] == c['id']).length)),
             ),
-          ),
+          )),
       ]);
 }
 
@@ -473,15 +475,16 @@ class _MaterialsView extends StatelessWidget {
         ),
       if (mats.isEmpty) const Empty('لسه مفيش مواد خام'),
       for (final m in mats)
-        Card(
-          margin: const EdgeInsets.only(bottom: 6),
+        Reveal(child: Card(
+          margin: const EdgeInsets.only(bottom: 8),
           child: ListTile(
-            title: Text('${m['name']}', style: TextStyle(color: m['active'] == true ? null : Ds.muted)),
+            leading: Mono('${m['name']}'),
+            title: Text('${m['name']}', style: TextStyle(fontWeight: FontWeight.w600, color: m['active'] == true ? null : Ds.muted)),
             subtitle: Text('حد التنبيه ${stockText(m['min_stock'] as num, m['unit'] as String)}${m['active'] == true ? '' : '  •  متوقفة'}'),
             trailing: _StockBadge(m),
             onTap: () => _openMaterial(context, m),
           ),
-        ),
+        )),
     ]);
   }
 

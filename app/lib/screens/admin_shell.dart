@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import 'common.dart';
+import '../theme.dart';
 import 'admin_pages.dart';
 import 'team_page.dart';
 
@@ -91,8 +92,9 @@ class _AdminShellState extends State<AdminShell> {
     return Scaffold(
       appBar: AppBar(title: title, actions: actions),
       drawer: Drawer(child: SafeArea(child: ListView(children: [
+        Container(margin: const EdgeInsets.fromLTRB(12, 12, 12, 8), padding: const EdgeInsets.all(16), decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF312E81), Color(0xFF12142B)]), borderRadius: BorderRadius.circular(20)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Container(width: 40, height: 40, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(13)), child: const Icon(Icons.local_cafe_rounded, color: Ds.primary)), const SizedBox(height: 12), Text(widget.me.isOwner ? 'لوحة مالك المنصة' : 'لوحة الإدارة', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 17)), Text(widget.me.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFFB5B9D6), fontSize: 12))])),
         for (var i = 0; i < secs.length; i++)
-          ListTile(leading: _icon(secs[i]), title: Text(secs[i].title), selected: i == idx, onTap: () { setState(() => idx = i); Navigator.pop(context); }),
+          ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), selectedTileColor: Ds.primarySoft, selectedColor: Ds.primaryDark, leading: _icon(secs[i]), title: Text(secs[i].title, style: const TextStyle(fontWeight: FontWeight.w600)), selected: i == idx, onTap: () { setState(() => idx = i); Navigator.pop(context); }),
       ]))),
       body: body,
     );
