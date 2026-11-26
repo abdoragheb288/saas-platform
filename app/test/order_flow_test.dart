@@ -19,6 +19,8 @@ void main() {
   testWidgets('order -> prepare -> cashier -> daily report', (t) async {
     final repo = await open(t);
     expect(find.text('طلب جديد'), findsOneWidget);
+    // the grid is taller than the screen: scroll the last section into view first
+    await t.scrollUntilVisible(find.text('عصير برتقال'), 120, scrollable: find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)));
     expect(find.text('عصير برتقال'), findsOneWidget);
     expect(find.text('ساندوتش جبنة'), findsNothing, reason: 'inactive items are not offered');
 
