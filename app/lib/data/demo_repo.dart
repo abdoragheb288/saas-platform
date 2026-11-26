@@ -421,13 +421,13 @@ class DemoRepo implements Repo {
         if (md.isEmpty) throw 'إضافة في الطلب اتوقفت أو اتحذفت، راجع القائمة';
         nm = '$nm + ${md.first['name']}'; up = up + (md.first['price'] as num); msum += md.first['price'] as num;
       }
-      items.add({'menu_item_id': m.first['id'], 'name': nm, 'qty': q, 'unit_price': up, 'variant_id': vid, 'mod_sum': msum});
+      items.add({'id': 'i${_orders.length + 1}_${items.length}', 'course': 1, 'menu_item_id': m.first['id'], 'name': nm, 'qty': q, 'unit_price': up, 'variant_id': vid, 'mod_sum': msum});
       total += up * q;
     }
     final number = _orders.isEmpty ? 1 : (_orders.map((o) => o['number'] as int).reduce((a, b) => a > b ? a : b) + 1);
     final o = {'id': 'o$number', 'number': number, 'status': 'new', 'table_label': (table ?? '').trim().isEmpty ? null : table!.trim(),
       'note': (note ?? '').trim().isEmpty ? null : note!.trim(), 'total': total, 'client_key': key, 'paid_at': null, 'payment_method': null,
-      'created_at': DateTime.now().toIso8601String(), 'order_items': items};
+      'created_at': DateTime.now().toIso8601String(), 'order_items': items, 'fired_courses': 1};
     _orders.add(o);
     _bus.add(null);
     return {'id': o['id'], 'number': number, 'total': total};
@@ -1262,4 +1262,90 @@ class DemoRepo implements Repo {
     _bus.add(null);
     return q;
   }
+
+  @override
+  Future<void> setItemCourse(String itemId, int course) async {
+    if (course < 1 || course > 5) throw 'رقم الدور غير صالح';
+    for (final o in _orders) {
+      final its = (o['order_items'] as List).cast<Map<String, dynamic>>();
+      final k = its.indexWhere((x) => x['id'] == itemId);
+      if (k >= 0) {
+        if (o['paid_at'] != null || o['status'] == 'served' || o['status'] == 'cancelled') throw 'الطلب اتقفل';
+        its[k] = {...its[k], 'course': course};
+        _bus.add(null);
+        return;
+      }
+    }
+    throw 'تعذر تنفيذ العملية';
+  }
+
+  @override
+  Future<int> fireNextCourse(String orderId) async {
+    final o = _order(orderId);
+    final fired = (o['fired_courses'] as int?) ?? 1;
+    final later = (o['order_items'] as List).map((x) => (x['course'] as int?) ?? 1).where((c) => c > fired).toList()..sort();
+    if (later.isEmpty) return fired;
+    o['fired_courses'] = later.first;
+    _bus.add(null);
+    return later.first;
+  }
+
+  final _reservations = <Rec>[];
+
+  @override
+  Future<List<Rec>> reservations(String t, DateTime from) async =>
+      (_reservations.where((r) => !DateTime.parse('${r['at']}').isBefore(from)).map((r) => Map<String, dynamic>.from(r)).toList()
+        ..sort((a, b) => '${a['at']}'.compareTo('${b['at']}')));
+
+  @override
+  Future<String> createReservation(String t, String name, String? phone, int party, DateTime at, String? table, String? note) async {
+    if (name.trim().isEmpty || party < 1 || party > 50) throw 'بيانات الحجز غير صالحة';
+    if (at.isBefore(DateTime.now().subtract(const Duration(days: 1)))) throw 'الميعاد غير صالح';
+    final id = 'rs${_reservations.length + 1}';
+    _reservations.add({'id': id, 'name': name.trim(), 'phone': phone, 'party': party, 'at': at.toIso8601String(), 'table_label': table, 'note': note, 'status': 'booked'});
+    _bus.add(null);
+    return id;
+  }
+
+  @override
+  Future<void> setReservationStatus(String id, String status) async {
+    if (!const ['booked', 'seated', 'done', 'cancelled', 'no_show'].contains(status)) throw 'حالة غير صالحة';
+    final i = _reservations.indexWhere((r) => r['id'] == id);
+    _reservations[i] = {..._reservations[i], 'status': status};
+    _bus.add(null);
+  }
+
+  @override
+  Future<List<Rec>> menuEngineering(String t, DateTime? from, DateTime? to) async {
+    final by = <String, Rec>{};
+    for (final o in _orders.where((o) => o['paid_at'] != null && o['status'] != 'cancelled')) {
+      for (final i in (o['order_items'] as List).cast<Map<String, dynamic>>()) {
+        final id = '${i['menu_item_id']}';
+        final cur = by[id] ?? {'menu_item_id': id, 'name': i['name'], 'qty': 0, 'revenue': 0.0};
+        cur['qty'] = (cur['qty'] as int) + (i['qty'] as int);
+        cur['revenue'] = (cur['revenue'] as num) + (i['qty'] as int) * (i['unit_price'] as num);
+        by[id] = cur;
+      }
+    }
+    return [for (final r in by.values) {...r, 'unit_cost': 0, 'cost_known': false, 'margin': null}];
+  }
+
+  final _seasons = <String, String>{};
+
+  @override
+  Future<List<Rec>> seasonReport(String t) async => [
+        for (final m in _menu) {'menu_item_id': m['id'], 'name': m['name'], 'season': _seasons['${m['id']}'], 'price': m['price'], 'units': 0, 'revenue': 0, 'last_sale': null, 'slow': true},
+      ];
+
+  @override
+  Future<void> setItemSeason(String itemId, String? season) async {
+    if (season == null || season.trim().isEmpty) {
+      _seasons.remove(itemId);
+    } else {
+      _seasons[itemId] = season.trim();
+    }
+  }
+
+  @override
+  Future<List<Rec>> sizeCurve(String t, String itemId) async => [];
 }

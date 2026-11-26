@@ -267,6 +267,23 @@ abstract class Repo {
   Future<List<Rec>> expiringBatches(String tenantId, int days);
   /// Takes what is left of a batch out of stock as expired wastage. Returns the quantity.
   Future<num> writeOffBatch(String batchId);
+
+  // restaurant and cafe pack (courses, reservations, menu engineering)
+  /// Puts one order line in course 1 to 5 (needs the courses feature).
+  Future<void> setItemCourse(String itemId, int course);
+  /// Fires the next course that has items. Returns the course now fired.
+  Future<int> fireNextCourse(String orderId);
+  /// Reservations from [from] on: id, name, phone, party, at, table_label, note, status.
+  Future<List<Rec>> reservations(String tenantId, DateTime from);
+  Future<String> createReservation(String tenantId, String name, String? phone, int party, DateTime at, String? table, String? note);
+  Future<void> setReservationStatus(String id, String status);
+  /// Per item: menu_item_id, name, qty, revenue, unit_cost, cost_known, margin (null when the cost is unknown).
+  Future<List<Rec>> menuEngineering(String tenantId, DateTime? from, DateTime? to);
+  /// Every product with its season, units and revenue in the last 90 days, and whether it is slow (no sale for 30 days).
+  Future<List<Rec>> seasonReport(String tenantId);
+  Future<void> setItemSeason(String itemId, String? season);
+  /// Units sold per size for one product.
+  Future<List<Rec>> sizeCurve(String tenantId, String itemId);
 }
 
 /// What a failed call says when nothing is known about its result (network down, timeout, expired session).

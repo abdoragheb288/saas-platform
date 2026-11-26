@@ -252,6 +252,11 @@ class SupabaseRepo implements Repo {
   // ---- daily flow. Writes are server functions; their errors are mapped to Arabic messages.
   static const _orderErrors = {
     'feature is off': 'الميزة دي مقفولة من إعدادات المميزات',
+    'order is closed': 'الطلب اتقفل',
+    'invalid course': 'رقم الدور غير صالح',
+    'invalid time': 'الميعاد غير صالح',
+    'invalid reservation': 'بيانات الحجز غير صالحة',
+    'invalid status': 'حالة غير صالحة',
     'invalid transfer': 'التحويل لازم يكون لفرع تاني ولنفس وحدة القياس',
     'branch name already used': 'اسم الفرع مستخدم قبل كده',
     'too many branches': 'وصلت للحد الأقصى من الفروع',
@@ -606,7 +611,7 @@ class SupabaseRepo implements Repo {
   Future<List<Rec>> openOrders(String t) async {
     final rows = _l(await _c
         .from('orders')
-        .select('id,number,status,table_label,note,total,discount_amount,discount_reason,payment_method,paid_at,created_at,customer_id,order_items(name,qty,unit_price)')
+        .select('id,number,status,table_label,note,total,discount_amount,discount_reason,payment_method,paid_at,created_at,customer_id,order_items(id,name,qty,unit_price,course),fired_courses')
         .eq('tenant_id', t)
         .or('status.in.(new,preparing,ready),and(status.eq.served,paid_at.is.null)')
         .order('created_at'));
@@ -876,4 +881,47 @@ class SupabaseRepo implements Repo {
 
   @override
   Future<num> writeOffBatch(String id) => _order(() async => (await _c.rpc('write_off_batch', params: {'p_batch': id})) as num);
+
+  @override
+  Future<void> setItemCourse(String itemId, int course) => _order(() => _c.rpc('set_item_course', params: {'p_item': itemId, 'p_course': course}));
+
+  @override
+  Future<int> fireNextCourse(String orderId) => _order(() async => (await _c.rpc('fire_next_course', params: {'p_order': orderId})) as int);
+
+  @override
+  Future<List<Rec>> reservations(String t, DateTime from) async => _l(await _c
+      .from('reservations')
+      .select('id,name,phone,party,at,table_label,note,status')
+      .eq('tenant_id', t)
+      .gte('at', from.toUtc().toIso8601String())
+      .order('at')
+      .limit(200));
+
+  @override
+  Future<String> createReservation(String t, String name, String? phone, int party, DateTime at, String? table, String? note) => _order(() async =>
+      '${await _c.rpc('create_reservation', params: {'p_tenant': t, 'p_name': name, 'p_phone': phone, 'p_party': party, 'p_at': at.toUtc().toIso8601String(), 'p_table': table, 'p_note': note})}');
+
+  @override
+  Future<void> setReservationStatus(String id, String status) => _order(() => _c.rpc('set_reservation_status', params: {'p_id': id, 'p_status': status}));
+
+  @override
+  Future<List<Rec>> menuEngineering(String t, DateTime? from, DateTime? to) async {
+    String? d(DateTime? x) => x == null ? null : '${x.year.toString().padLeft(4, '0')}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
+    return _l(await _c.rpc('menu_engineering', params: {'p_tenant': t, 'p_from': d(from), 'p_to': d(to)}));
+  }
+
+  @override
+  Future<List<Rec>> seasonReport(String t) async {
+    final f = DateTime.now().subtract(const Duration(days: 90));
+    return _l(await _c.rpc('season_report', params: {'p_tenant': t, 'p_from': '${f.year.toString().padLeft(4, '0')}-${f.month.toString().padLeft(2, '0')}-${f.day.toString().padLeft(2, '0')}', 'p_to': null}));
+  }
+
+  @override
+  Future<void> setItemSeason(String itemId, String? season) async {
+    await _order(() => _c.rpc('set_item_season', params: {'p_item': itemId, 'p_season': season ?? ''}));
+  }
+
+  @override
+  Future<List<Rec>> sizeCurve(String t, String itemId) async => _l(await _c.rpc('size_curve', params: {'p_tenant': t, 'p_item': itemId, 'p_from': null, 'p_to': null}));
 }
+
