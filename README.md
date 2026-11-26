@@ -41,3 +41,9 @@ Order -> preparation -> hand-over, plus cashier and a daily report. Needs the te
 - Prices and totals are computed on the server; each order line keeps the price at order time.
 - `create_order` takes a client key so a retry or double tap returns the first order.
 - Report day boundaries are Cairo time, decided by the server.
+
+## 0010 catalogue, raw materials, recipes (v14, not yet applied to production)
+Categories contain products; raw materials (g/ml/piece) with a stock ledger; recipes per product.
+Stock rule (user decision): the recipe is deducted when an order moves to "preparing"; starting is refused when a
+material is short; cancelling before preparation changes no stock; cancelling after preparation started returns nothing.
+Raw materials need the `inventory` module; recipes and deduction need `inventory` + `recipes`.
