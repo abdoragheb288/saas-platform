@@ -10,8 +10,11 @@ String money(num n) {
 
 class Cart {
   final Map<String, int> _qty = {};
+  /// Price of each add-on (modifier id), refreshed by the screen; only used for the on-screen preview.
+  Map<String, num> modPrice = const {};
 
   bool get isEmpty => _qty.isEmpty;
+  Iterable<String> get keys => _qty.keys;
   int get lineCount => _qty.length;
   int qtyOf(String id) => _qty[id] ?? 0;
   int get itemCount => _qty.values.fold(0, (a, b) => a + b);
@@ -37,18 +40,34 @@ class Cart {
   void clear() => _qty.clear();
 
   /// Drops lines whose menu item is no longer available (deleted or switched off).
-  void retainOnly(Set<String> available) => _qty.removeWhere((id, _) => !available.contains(id));
+  /// A line with add-ons stays while its base line (item or item|variant) is available and every add-on still exists.
+  void retainOnly(Set<String> available) => _qty.removeWhere((id, _) => !available.contains(baseKey(id)) || modsOf(id).any((m) => !modPrice.containsKey(m)));
+
+  num priceOf(String key, Map<String, num> priceById) =>
+      priceById[key] ?? ((priceById[baseKey(key)] ?? 0) + modsOf(key).fold<num>(0, (a, m) => a + (modPrice[m] ?? 0)));
 
   num total(Map<String, num> priceById) =>
-      _qty.entries.fold<num>(0, (sum, e) => sum + (priceById[e.key] ?? 0) * e.value);
+      _qty.entries.fold<num>(0, (sum, e) => sum + priceOf(e.key, priceById) * e.value);
 
   List<Map<String, dynamic>> toLines() =>
-      [for (final e in _qty.entries) {'menu_item_id': itemOf(e.key), 'qty': e.value, if (variantOf(e.key) != null) 'variant_id': variantOf(e.key)}];
+      [for (final e in _qty.entries) {'menu_item_id': itemOf(e.key), 'qty': e.value, if (variantOf(e.key) != null) 'variant_id': variantOf(e.key), if (modsOf(e.key).isNotEmpty) 'modifier_ids': modsOf(e.key)}];
 
-  /// A cart line is keyed by the menu item id, or "itemId|variantId" for a size/flavour.
-  static String lineKey(String itemId, [String? variantId]) => variantId == null ? itemId : '$itemId|$variantId';
+  /// A cart line is keyed by the menu item id, "itemId|variantId" for a size/flavour, and "...|m1,m2" when add-ons are chosen.
+  static String lineKey(String itemId, [String? variantId, List<String> mods = const []]) {
+    if (mods.isEmpty) return variantId == null ? itemId : '$itemId|$variantId';
+    final sorted = [...mods]..sort();
+    return '$itemId|${variantId ?? ''}|${sorted.join(',')}';
+  }
   static String itemOf(String key) => key.split('|').first;
-  static String? variantOf(String key) => key.contains('|') ? key.split('|')[1] : null;
+  static String? variantOf(String key) {
+    final p = key.split('|');
+    return p.length > 1 && p[1].isNotEmpty ? p[1] : null;
+  }
+  static List<String> modsOf(String key) {
+    final p = key.split('|');
+    return p.length > 2 && p[2].isNotEmpty ? p[2].split(',') : const [];
+  }
+  static String baseKey(String key) => lineKey(itemOf(key), variantOf(key));
 
   /// Total pieces of one menu item across all its variants.
   int qtyOfItem(String itemId) => _qty.entries.where((e) => itemOf(e.key) == itemId).fold(0, (a, e) => a + e.value);

@@ -31,3 +31,25 @@ String receiptText(Rec order, {String business = ''}) {
   b.writeln('شكرًا لزيارتكم');
   return b.toString();
 }
+
+/// Kitchen ticket as plain text (no prices): order number, table, time, lines with add-ons, note. Copy it or paste it into any printer app.
+String kitchenTicketText(Rec order) {
+  final items = ((order['order_items'] as List?) ?? const []).cast<Map>();
+  final b = StringBuffer();
+  b.writeln('تذكرة مطبخ - طلب رقم ${order['number']}');
+  final table = order['table_label'];
+  if (table is String && table.isNotEmpty) b.writeln('طاولة $table');
+  final at = order['created_at'];
+  if (at is String && at.length >= 16) b.writeln(at.substring(11, 16));
+  b.writeln('--------------');
+  for (final i in items) {
+    final q = i['qty'] as num;
+    b.writeln('${q % 1 == 0 ? q.toInt() : q} × ${i['name']}');
+  }
+  final note = order['note'];
+  if (note is String && note.trim().isNotEmpty) {
+    b.writeln('--------------');
+    b.writeln('ملاحظة: ${note.trim()}');
+  }
+  return b.toString();
+}
