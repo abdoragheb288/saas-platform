@@ -818,7 +818,7 @@ class SupabaseRepo implements Repo {
 
   @override
   Future<List<Rec>> orderLines(String orderId) async {
-    final rows = _l(await _c.from('order_items').select('id,name,qty,unit_price').eq('order_id', orderId).order('created_at'));
+    final rows = _l(await _c.from('order_items').select('id,name,qty,unit_price').eq('order_id', orderId).order('name').order('id'));
     final ret = _l(await _c.from('exchange_returns').select('order_item_id,qty').eq('order_id', orderId));
     for (final r in rows) { r['returned'] = ret.where((x) => x['order_item_id'] == r['id']).fold<int>(0, (a, x) => a + (x['qty'] as int)); }
     return rows;

@@ -461,7 +461,7 @@ class DemoRepo implements Repo {
       var ct = 0.0, ok = true;
       use.forEach((m, d) { final c = _costs[m]; if (c == null) { ok = false; } else { ct += c * d; } });
       for (final i in (o['order_items'] as List)) { if (!_recipes.any((r) => r['menu_item_id'] == i['menu_item_id'])) ok = false; }
-      _orderCosts[id] = {'cost_total': ct, 'complete': ok};
+      _orderCosts[id] = {'cost_total': ct, 'complete': ok, 'reversed': 0.0};
       use.forEach((m, d) => _move(m, -d, 'sale', id));
     }
     o['status'] = status;
@@ -542,9 +542,13 @@ class DemoRepo implements Repo {
     if (restock && done + amount != due) throw 'إرجاع المخزون لازم يكون مع مرتجع كامل';
     o['refunded_total'] = done + amount;
     if (restock) {
-      for (final m in _moves.where((m) => m['order_id'] == id && m['reason'] == 'sale').toList()) {
-        _move(m['raw_material_id'] as String, -(m['delta'] as num), 'adjust', id);
+      final net = <String, num>{};
+      for (final m in _moves.where((m) => m['order_id'] == id && (m['reason'] == 'sale' || '${m['note']}'.startsWith('exchange:')))) {
+        net[m['raw_material_id'] as String] = (net[m['raw_material_id']] ?? 0) - (m['delta'] as num);
       }
+      net.forEach((mat, q) { if (q > 0) _move(mat, q, 'adjust', id, 'refund:$id'); });
+      final oc = _orderCosts[id];
+      if (oc != null) oc['reversed'] = oc['cost_total'];
     }
     _bus.add(null);
     return {'refunded_total': done + amount, 'restocked': restock};
@@ -612,8 +616,8 @@ class DemoRepo implements Repo {
       'top_items': [for (final e in top.take(5)) {'name': e.key, 'qty': e.value}],
       'costed_count': paid.where((o) => _orderCosts[o['id']]?['complete'] == true).length,
       'uncosted_count': paid.where((o) => _orderCosts[o['id']]?['complete'] != true).length,
-      'costed_revenue': sum(paid.where((o) => _orderCosts[o['id']]?['complete'] == true)),
-      'cost': paid.where((o) => _orderCosts[o['id']]?['complete'] == true).fold<num>(0, (a, o) => a + (_orderCosts[o['id']]!['cost_total'] as num)),
+      'costed_revenue': paid.where((o) => _orderCosts[o['id']]?['complete'] == true).fold<num>(0, (a, o) => a + ((o['total'] as num) - ((o['refunded_total'] as num?) ?? 0))),
+      'cost': paid.where((o) => _orderCosts[o['id']]?['complete'] == true).fold<num>(0, (a, o) => a + (_orderCosts[o['id']]!['cost_total'] as num) - (_orderCosts[o['id']]!['reversed'] as num)),
     };
   }
 
@@ -1102,7 +1106,23 @@ class DemoRepo implements Repo {
       _order(nid)['exchange_of'] = orderId;
     }
     if (val > 0) o['refunded_total'] = ((o['refunded_total'] as num?) ?? 0) + val;
-    for (final r in returns) { _exReturns.add({'order_item_id': r['order_item_id'], 'qty': r['qty']}); }
+    final sold = _moves.any((m) => m['order_id'] == orderId && m['reason'] == 'sale');
+    for (final r in returns) {
+      _exReturns.add({'order_item_id': r['order_item_id'], 'qty': r['qty']});
+      if (restock && sold) {
+        final item = (o['order_items'] as List)[int.parse('${r['order_item_id']}'.split('-').last)];
+        for (final rc in _recipes.where((x) => x['menu_item_id'] == item['menu_item_id'])) {
+          final d = (rc['qty'] as num) * (r['qty'] as int);
+          final mat = rc['raw_material_id'] as String;
+          _move(mat, d, 'adjust', orderId, 'exchange:$orderId');
+          final oc = _orderCosts[orderId];
+          if (oc != null) {
+            final c = _costs[mat] ?? 0;
+            oc['reversed'] = ((oc['reversed'] as num) + c * d).clamp(0, oc['cost_total'] as num);
+          }
+        }
+      }
+    }
     _bus.add(null);
     return {'new_order': nid, 'refunded': val, 'repeat': false};
   }
