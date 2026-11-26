@@ -6,6 +6,7 @@ import '../logic/costing.dart';
 import 'catalog_admin.dart';
 import 'new_order.dart';
 import 'sales_admin.dart';
+import 'customers.dart';
 import 'common.dart';
 import '../theme.dart';
 
@@ -46,7 +47,7 @@ class _OrderFlowState extends State<OrderFlow> {
         final pages = <(String, IconData, Widget Function())>[
           ('طلب جديد', Icons.add_shopping_cart, () => NewOrderTab(repo: repo, tenantId: tenantId, hasRecipes: widget.hasRecipes, onCreated: reload, menuStamp: menuStamp)),
           ('التحضير', Icons.soup_kitchen_outlined, () => PrepTab(repo: repo, orders: orders, onChanged: reload)),
-          ('الكاشير', Icons.point_of_sale, () => CashierTab(repo: repo, tenantId: tenantId, orders: orders, onChanged: reload)),
+          ('الكاشير', Icons.point_of_sale, () => CashierTab(repo: repo, tenantId: tenantId, orders: orders, onChanged: reload, canAdjust: widget.canManageMenu)),
           ('التقرير', Icons.bar_chart, () => ReportTab(repo: repo, tenantId: tenantId, refreshKey: orders.length)),
           if (widget.canManageMenu) ('القائمة', Icons.restaurant_menu, () => CatalogAdmin(repo: repo, tenantId: tenantId, hasInventory: widget.hasInventory, hasRecipes: widget.hasRecipes)),
           ('حسابي', Icons.person_outline, () => widget.account),
@@ -237,11 +238,18 @@ class PrepTab extends StatelessWidget {
 
 /// Records money collected OUTSIDE the app (cash drawer, card terminal). Nothing is charged from here.
 class CashierTab extends StatelessWidget {
-  const CashierTab({super.key, required this.repo, required this.tenantId, required this.orders, required this.onChanged});
+  const CashierTab({super.key, required this.repo, required this.tenantId, required this.orders, required this.onChanged, this.canAdjust = false});
   final Repo repo;
   final String tenantId;
   final List<Rec> orders;
   final VoidCallback onChanged;
+  final bool canAdjust;
+
+  Future<void> _link(BuildContext c, Rec o) async {
+    final x = await pickCustomer(c, repo, tenantId);
+    if (x == null || !c.mounted) return;
+    await guarded(c, () => repo.setOrderCustomer(o['id'] as String, x['id'] as String), () { if (c.mounted) toast(c, 'تم ربط الطلب بالعميل ${x['name']}'); });
+  }
 
   Future<void> _record(BuildContext c, Rec o, String method) async {
     final total = o['total'] as num;
@@ -321,7 +329,8 @@ class CashierTab extends StatelessWidget {
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
       _ShiftBar(repo: repo, tenantId: tenantId),
       const Notice('الكاشير بيسجّل التحصيل بس. الفلوس بتتحصّل نقدًا أو على ماكينة البطاقة برّه التطبيق.'),
-      if (unpaid.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [const Text('مستني تحصيل', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)), const SizedBox(width: 8), Expanded(child: Text('${unpaid.length} طلب • ${money(sum)} ج', textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Ds.muted, fontWeight: FontWeight.w600)))])),
+      if (unpaid.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [const Text('مستني تحصيل', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)), const SizedBox(width: 8), Expanded(child: Text('${unpaid.length} طلب • ${money(sum)} ج', textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Ds.muted, fontWeight: FontWeight.w600))), IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))])),
+      if (unpaid.isEmpty) Align(alignment: AlignmentDirectional.centerEnd, child: IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))),
       if (unpaid.isEmpty) const Padding(padding: EdgeInsets.only(top: 40), child: Empty('مفيش طلبات مستنية تحصيل', icon: Icons.receipt_long_outlined)),
       for (final o in unpaid)
         Reveal(index: unpaid.indexOf(o), child: Container(
@@ -330,7 +339,7 @@ class CashierTab extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _orderHeader(o),
             const SizedBox(height: 8),
-            Row(children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?))]),
+            Row(children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?)), const Spacer(), IconButton(tooltip: 'ربط عميل', visualDensity: VisualDensity.compact, onPressed: () => _link(context, o), icon: const Icon(Icons.person_add_alt_1_outlined, size: 20))]),
             const Divider(height: 22),
             _orderLines(o),
             Container(

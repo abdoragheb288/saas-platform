@@ -188,6 +188,8 @@ class _ProductEditor extends StatefulWidget {
 class _ProductEditorState extends State<_ProductEditor> {
   late final name = TextEditingController(text: widget.item == null ? '' : '${widget.item!['name']}');
   late final price = TextEditingController(text: widget.item == null ? '' : money(widget.item!['price'] as num));
+  late final barcode = TextEditingController(text: (widget.item?['barcode'] as String?) ?? '');
+  late final brand = TextEditingController();
   late bool active = widget.item?['active'] != false;
   late String? category = () {
     final c = widget.item?['category_id'];
@@ -200,6 +202,17 @@ class _ProductEditorState extends State<_ProductEditor> {
   String? err;
   bool busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    final bid = widget.item?['brand_id'];
+    if (bid != null) {
+      widget.repo.brands(widget.tenantId).then((l) {
+        for (final b in l) { if (b['id'] == bid && mounted && brand.text.isEmpty) brand.text = '${b['name']}'; }
+      }).catchError((_) {});
+    }
+  }
+
   Rec? _mat(String? id) {
     for (final m in widget.data.mats) { if (m['id'] == id) return m; }
     return null;
@@ -209,6 +222,8 @@ class _ProductEditorState extends State<_ProductEditor> {
   void dispose() {
     name.dispose();
     price.dispose();
+    barcode.dispose();
+    brand.dispose();
     for (final l in lines) { l.qty.dispose(); }
     super.dispose();
   }
@@ -231,7 +246,7 @@ class _ProductEditorState extends State<_ProductEditor> {
     setState(() { busy = true; err = null; });
     String? id = widget.item?['id'] as String?;
     try {
-      id = await widget.repo.saveMenuItem(widget.tenantId, id, name.text.trim(), p, active, categoryId: category);
+      id = await widget.repo.saveMenuItem(widget.tenantId, id, name.text.trim(), p, active, categoryId: category, barcode: barcode.text, brandName: brand.text);
     } catch (e) {
       if (mounted) setState(() { busy = false; err = e is String ? e : 'تعذر حفظ المنتج'; });
       return;
@@ -295,6 +310,12 @@ class _ProductEditorState extends State<_ProductEditor> {
         TextField(controller: name, maxLength: 80, decoration: const InputDecoration(labelText: 'اسم المنتج', counterText: '', border: OutlineInputBorder())),
         const SizedBox(height: 12),
         TextField(controller: price, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'السعر (جنيه)', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: TextField(controller: barcode, maxLength: 40, decoration: const InputDecoration(labelText: 'الباركود (اختياري)', border: OutlineInputBorder(), counterText: ''))),
+          const SizedBox(width: 10),
+          Expanded(child: TextField(controller: brand, maxLength: 60, decoration: const InputDecoration(labelText: 'الماركة (اختياري)', border: OutlineInputBorder(), counterText: ''))),
+        ]),
         const SizedBox(height: 12),
         DropdownButtonFormField<String?>(
           initialValue: category,
