@@ -209,4 +209,19 @@ abstract class Repo {
   Future<void> voidExpense(String id);
   /// {total, count, by_category: [{category, total}]} without voided rows.
   Future<Rec> expenseReport(String tenantId);
+
+  // modifiers (add-ons with a price; needs the modifiers feature on)
+  /// Every add-on: id, name, price, active.
+  Future<List<Rec>> modifiers(String tenantId);
+  /// Creates (id null) or updates one add-on.
+  Future<void> saveModifier(String tenantId, String? id, String name, num price, bool active);
+  Future<void> deleteModifier(String id);
+
+  // tips and table tabs (need the tips / tables features on)
+  /// One tip per paid order, kept apart from the sale (never part of the order total, tax or revenue).
+  Future<void> recordTip(String orderId, String method, num amount);
+  /// Owner / manager: {total, cash, card, count} of tips.
+  Future<Rec> tipReport(String tenantId);
+  /// Pays every unpaid order of one table with one method, all or nothing. Returns {orders, paid}.
+  Future<Rec> payTable(String tenantId, String table, String method);
 }

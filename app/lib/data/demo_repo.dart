@@ -413,7 +413,15 @@ class DemoRepo implements Repo {
         if (v.isEmpty) throw 'صنف في الطلب اتوقف أو اتحذف، راجع القائمة';
         nm = '${m.first['name']} - ${v.first['name']}'; up = v.first['price'] as num;
       }
-      items.add({'menu_item_id': m.first['id'], 'name': nm, 'qty': q, 'unit_price': up, 'variant_id': vid});
+      num msum = 0;
+      final mids = (l['modifier_ids'] as List?)?.cast<String>() ?? const <String>[];
+      if (mids.length > 8 || mids.toSet().length != mids.length) throw 'تعذر تنفيذ العملية';
+      for (final mid in mids) {
+        final md = _mods.where((x) => x['id'] == mid && x['active'] == true).toList();
+        if (md.isEmpty) throw 'إضافة في الطلب اتوقفت أو اتحذفت، راجع القائمة';
+        nm = '$nm + ${md.first['name']}'; up = up + (md.first['price'] as num); msum += md.first['price'] as num;
+      }
+      items.add({'menu_item_id': m.first['id'], 'name': nm, 'qty': q, 'unit_price': up, 'variant_id': vid, 'mod_sum': msum});
       total += up * q;
     }
     final number = _orders.isEmpty ? 1 : (_orders.map((o) => o['number'] as int).reduce((a, b) => a > b ? a : b) + 1);
@@ -684,7 +692,8 @@ class DemoRepo implements Repo {
       final hit = its.where((x) => x['menu_item_id'] == i['menu_item_id'] && x['variant_id'] == i['variant_id']).toList();
       final base = _menu.where((m) => m['id'] == i['menu_item_id']).toList();
       final vbase = _variants.where((v) => v['id'] == i['variant_id']).toList();
-      i['unit_price'] = hit.isNotEmpty ? hit.first['price'] : (vbase.isNotEmpty ? vbase.first['price'] : (base.isNotEmpty ? base.first['price'] : i['unit_price']));
+      final ms = (i['mod_sum'] as num?) ?? 0;
+      i['unit_price'] = ((hit.isNotEmpty ? hit.first['price'] : (vbase.isNotEmpty ? vbase.first['price'] : (base.isNotEmpty ? base.first['price'] : (i['unit_price'] as num) - ms))) as num) + ms;
       tot += (i['unit_price'] as num) * (i['qty'] as int);
     }
     o['total'] = tot;
@@ -974,5 +983,64 @@ class DemoRepo implements Repo {
     for (final e in live) { by[e['category'] as String] = (by[e['category']] ?? 0) + (e['amount'] as num); }
     final list = by.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     return {'total': live.fold<num>(0, (a, e) => a + (e['amount'] as num)), 'count': live.length, 'by_category': [for (final e in list) {'category': e.key, 'total': e.value}]};
+  }
+
+  final _mods = <Rec>[];
+
+  @override
+  Future<List<Rec>> modifiers(String t) async => List.of(_mods);
+
+  @override
+  Future<void> saveModifier(String t, String? id, String name, num price, bool active) async {
+    if (name.trim().isEmpty || price < 0) throw 'تعذر تنفيذ العملية';
+    if (id == null) {
+      if (_mods.any((m) => m['name'] == name.trim())) throw 'الاسم ده موجود قبل كده';
+      _mods.add({'id': 'md${_mods.length + 1}', 'name': name.trim(), 'price': price, 'active': true});
+    } else {
+      final i = _mods.indexWhere((m) => m['id'] == id);
+      if (i >= 0) _mods[i] = {..._mods[i], 'name': name.trim(), 'price': price, 'active': active};
+    }
+    _bus.add(null);
+  }
+
+  @override
+  Future<void> deleteModifier(String id) async {
+    _mods.removeWhere((m) => m['id'] == id);
+    _bus.add(null);
+  }
+
+  final _tips = <String, Rec>{};
+
+  @override
+  Future<void> recordTip(String orderId, String method, num amount) async {
+    final o = _order(orderId);
+    if (!const ['cash', 'card'].contains(method) || amount <= 0 || amount > 1000000) throw 'تعذر تنفيذ العملية';
+    if (o['paid_at'] == null) throw 'الطلب لسه متحصّلش';
+    final ex = _tips[orderId];
+    if (ex != null) {
+      if (ex['amount'] == amount && ex['method'] == method) return;
+      throw 'البقشيش اتسجل قبل كده';
+    }
+    _tips[orderId] = {'method': method, 'amount': amount};
+  }
+
+  @override
+  Future<Rec> tipReport(String t) async {
+    num sum(String? m) => _tips.values.where((x) => m == null || x['method'] == m).fold<num>(0, (a, x) => a + (x['amount'] as num));
+    return {'total': sum(null), 'cash': sum('cash'), 'card': sum('card'), 'count': _tips.length};
+  }
+
+  @override
+  Future<Rec> payTable(String t, String table, String method) async {
+    final lbl = table.trim();
+    if (lbl.isEmpty || !const ['cash', 'card'].contains(method)) throw 'تعذر تنفيذ العملية';
+    final list = _orders.where((o) => o['table_label'] == lbl && o['paid_at'] == null && o['status'] != 'cancelled').toList();
+    if (list.isEmpty) throw 'مفيش طلبات مفتوحة على الطاولة دي';
+    num sum = 0;
+    for (final o in list) {
+      sum += (o['due'] ?? o['total']) as num;
+      await payOrder(o['id'] as String, method);
+    }
+    return {'orders': list.length, 'paid': sum};
   }
 }

@@ -759,4 +759,36 @@ class SupabaseRepo implements Repo {
   @override
   Future<Rec> expenseReport(String t) => _order(() async =>
       Map<String, dynamic>.from(await _c.rpc('expense_report', params: {'p_tenant': t, 'p_from': null, 'p_to': null}) as Map));
+
+  @override
+  Future<List<Rec>> modifiers(String t) async {
+    try {
+      return _l(await _c.from('modifiers').select('id,name,price,active').eq('tenant_id', t).order('created_at'));
+    } catch (_) {
+      return []; // older database without add-ons: the menu still works
+    }
+  }
+
+  @override
+  Future<void> saveModifier(String t, String? id, String name, num price, bool active) => _order(() async {
+        if (id == null) {
+          await _c.from('modifiers').insert({'tenant_id': t, 'name': name, 'price': price});
+        } else {
+          await _c.from('modifiers').update({'name': name, 'price': price, 'active': active}).eq('id', id);
+        }
+      });
+
+  @override
+  Future<void> deleteModifier(String id) => _order(() => _c.from('modifiers').delete().eq('id', id));
+
+  @override
+  Future<void> recordTip(String orderId, String method, num amount) => _order(() => _c.rpc('record_tip', params: {'p_order': orderId, 'p_method': method, 'p_amount': amount}));
+
+  @override
+  Future<Rec> tipReport(String t) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('tip_report', params: {'p_tenant': t, 'p_from': null, 'p_to': null}) as Map));
+
+  @override
+  Future<Rec> payTable(String t, String table, String method) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('pay_table', params: {'p_tenant': t, 'p_table': table, 'p_method': method}) as Map));
 }
