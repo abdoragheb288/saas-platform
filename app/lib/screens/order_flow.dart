@@ -7,6 +7,7 @@ import 'catalog_admin.dart';
 import 'new_order.dart';
 import 'sales_admin.dart';
 import 'customers.dart';
+import 'offers.dart';
 import 'common.dart';
 import '../theme.dart';
 
@@ -329,8 +330,8 @@ class CashierTab extends StatelessWidget {
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
       _ShiftBar(repo: repo, tenantId: tenantId),
       const Notice('الكاشير بيسجّل التحصيل بس. الفلوس بتتحصّل نقدًا أو على ماكينة البطاقة برّه التطبيق.'),
-      if (unpaid.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [const Text('مستني تحصيل', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)), const SizedBox(width: 8), Expanded(child: Text('${unpaid.length} طلب • ${money(sum)} ج', textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Ds.muted, fontWeight: FontWeight.w600))), IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))])),
-      if (unpaid.isEmpty) Align(alignment: AlignmentDirectional.centerEnd, child: IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))),
+      if (unpaid.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [const Text('مستني تحصيل', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)), const SizedBox(width: 8), Expanded(child: Text('${unpaid.length} طلب • ${money(sum)} ج', textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Ds.muted, fontWeight: FontWeight.w600))), IconButton(tooltip: 'العروض وقوائم الأسعار', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => OffersPage(repo: repo, tenantId: tenantId, canEdit: canAdjust))), icon: const Icon(Icons.local_offer_outlined)), IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))])),
+      if (unpaid.isEmpty) Align(alignment: AlignmentDirectional.centerEnd, child: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(tooltip: 'العروض وقوائم الأسعار', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => OffersPage(repo: repo, tenantId: tenantId, canEdit: canAdjust))), icon: const Icon(Icons.local_offer_outlined)), IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))])),
       if (unpaid.isEmpty) const Padding(padding: EdgeInsets.only(top: 40), child: Empty('مفيش طلبات مستنية تحصيل', icon: Icons.receipt_long_outlined)),
       for (final o in unpaid)
         Reveal(index: unpaid.indexOf(o), child: Container(
@@ -339,7 +340,7 @@ class CashierTab extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _orderHeader(o),
             const SizedBox(height: 8),
-            Row(children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?)), const Spacer(), IconButton(tooltip: 'ربط عميل', visualDensity: VisualDensity.compact, onPressed: () => _link(context, o), icon: const Icon(Icons.person_add_alt_1_outlined, size: 20))]),
+            Row(children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?)), const Spacer(), IconButton(tooltip: 'عرض', visualDensity: VisualDensity.compact, onPressed: () async { if (await pickPromotion(context, repo, tenantId, o)) onChanged(); }, icon: const Icon(Icons.local_offer_outlined, size: 20)), IconButton(tooltip: 'قائمة أسعار', visualDensity: VisualDensity.compact, onPressed: () async { if (await pickPriceList(context, repo, tenantId, o)) onChanged(); }, icon: const Icon(Icons.price_change_outlined, size: 20)), IconButton(tooltip: 'ربط عميل', visualDensity: VisualDensity.compact, onPressed: () => _link(context, o), icon: const Icon(Icons.person_add_alt_1_outlined, size: 20))]),
             const Divider(height: 22),
             _orderLines(o),
             Container(

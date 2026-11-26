@@ -20,8 +20,8 @@ class CatalogAdmin extends StatefulWidget {
 }
 
 class _Data {
-  const _Data(this.menu, this.cats, this.mats, this.recipes, this.costs);
-  final List<Rec> menu, cats, mats, recipes;
+  const _Data(this.menu, this.cats, this.mats, this.recipes, this.costs, [this.variants = const []]);
+  final List<Rec> menu, cats, mats, recipes, variants;
   /// Cost per base unit by material id. Empty when the user cannot read costs.
   final Map<String, num> costs;
 }
@@ -39,7 +39,9 @@ class _CatalogAdminState extends State<CatalogAdmin> {
     if (widget.hasInventory) {
       try { costs = {for (final c in await r.materialCosts(t)) c['raw_material_id'] as String: c['avg_cost'] as num}; } catch (_) {}
     }
-    return _Data(menu, cats, mats, recipes, costs);
+    var variants = <Rec>[];
+    try { variants = await r.variants(t); } catch (_) {}
+    return _Data(menu, cats, mats, recipes, costs, variants);
   }
 
   @override
@@ -173,6 +175,12 @@ class _Line {
   final TextEditingController qty;
 }
 
+class _VLine {
+  _VLine(this.id, String name, String price) : name = TextEditingController(text: name), price = TextEditingController(text: price);
+  final String? id;
+  final TextEditingController name, price;
+}
+
 class _ProductEditor extends StatefulWidget {
   const _ProductEditor({required this.repo, required this.tenantId, required this.data, required this.hasInventory, required this.hasRecipes, this.item});
   final Repo repo;
@@ -199,6 +207,10 @@ class _ProductEditorState extends State<_ProductEditor> {
     if (widget.item != null)
       for (final r in widget.data.recipes.where((r) => r['menu_item_id'] == widget.item!['id'])) _Line(r['raw_material_id'] as String, qtyText(r['qty'] as num)),
   ];
+  late final vlines = <_VLine>[
+    if (widget.item != null)
+      for (final v in widget.data.variants.where((v) => v['menu_item_id'] == widget.item!['id'] && v['active'] == true)) _VLine(v['id'] as String, '${v['name']}', money(v['price'] as num)),
+  ];
   String? err;
   bool busy = false;
 
@@ -213,6 +225,39 @@ class _ProductEditorState extends State<_ProductEditor> {
     }
   }
 
+  Future<void> _editVariants() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('الأحجام والأنواع'),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Text('لو المنتج له أحجام أو نكهات بأسعار مختلفة، ضيفها هنا. الكاشير هيختار واحد منها وقت الطلب. المخزون والوصفة بيتحسبوا على المنتج نفسه.', style: TextStyle(color: Ds.muted, fontSize: 12)),
+                const SizedBox(height: 12),
+                for (var i = 0; i < vlines.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(flex: 5, child: TextField(controller: vlines[i].name, maxLength: 60, decoration: const InputDecoration(labelText: 'الحجم أو النوع', isDense: true, counterText: '', border: OutlineInputBorder()))),
+                      const SizedBox(width: 6),
+                      Expanded(flex: 4, child: TextField(controller: vlines[i].price, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'السعر', isDense: true, border: OutlineInputBorder()))),
+                      IconButton(onPressed: () { final v = vlines.removeAt(i); setD(() {}); WidgetsBinding.instance.addPostFrameCallback((_) { v.name.dispose(); v.price.dispose(); }); }, icon: const Icon(Icons.delete_outline), tooltip: 'حذف الحجم'),
+                    ]),
+                  ),
+                Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(onPressed: vlines.length >= 20 ? null : () { vlines.add(_VLine(null, '', price.text.trim())); setD(() {}); }, icon: const Icon(Icons.add), label: const Text('إضافة حجم أو نوع'))),
+              ]),
+            ),
+          ),
+          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('تم'))],
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   Rec? _mat(String? id) {
     for (final m in widget.data.mats) { if (m['id'] == id) return m; }
     return null;
@@ -225,6 +270,7 @@ class _ProductEditorState extends State<_ProductEditor> {
     barcode.dispose();
     brand.dispose();
     for (final l in lines) { l.qty.dispose(); }
+    for (final v in vlines) { v.name.dispose(); v.price.dispose(); }
     super.dispose();
   }
 
@@ -243,6 +289,15 @@ class _ProductEditorState extends State<_ProductEditor> {
         recipe.add({'raw_material_id': l.materialId, 'qty': q});
       }
     }
+    final vrows = <Map<String, dynamic>>[];
+    final vnames = <String>{};
+    for (final v in vlines) {
+      final n = v.name.text.trim();
+      final vp = num.tryParse(v.price.text.trim().replaceAll(',', '.'));
+      if (n.isEmpty || vp == null || vp < 0 || vp > 100000) { setState(() => err = 'اكتب اسم وسعر صحيح لكل حجم أو احذف الصف'); return; }
+      if (!vnames.add(n)) { setState(() => err = 'اسم الحجم متكرر في نفس المنتج'); return; }
+      vrows.add({'id': v.id, 'name': n, 'price': vp});
+    }
     setState(() { busy = true; err = null; });
     String? id = widget.item?['id'] as String?;
     try {
@@ -250,6 +305,14 @@ class _ProductEditorState extends State<_ProductEditor> {
     } catch (e) {
       if (mounted) setState(() { busy = false; err = e is String ? e : 'تعذر حفظ المنتج'; });
       return;
+    }
+    if (vrows.isNotEmpty || widget.data.variants.any((v) => v['menu_item_id'] == id)) {
+      try {
+        await widget.repo.saveVariants(widget.tenantId, id, vrows);
+      } catch (e) {
+        if (mounted) setState(() { busy = false; err = 'اتحفظ المنتج لكن الأحجام ما اتحفظتش: ${e is String ? e : 'حاول تاني'}'; });
+        return;
+      }
     }
     if (widget.hasRecipes) {
       try {
@@ -305,7 +368,17 @@ class _ProductEditorState extends State<_ProductEditor> {
   Widget build(BuildContext context) {
     final mats = widget.data.mats.where((m) => m['active'] == true || lines.any((l) => l.materialId == m['id'])).toList();
     return Scaffold(
-      appBar: AppBar(title: Text(widget.item == null ? 'منتج جديد' : 'تعديل المنتج')),
+      appBar: AppBar(
+        title: Text(widget.item == null ? 'منتج جديد' : 'تعديل المنتج'),
+        actions: [
+          TextButton.icon(
+            onPressed: _editVariants,
+            icon: const Icon(Icons.straighten_outlined, size: 20),
+            label: Text(vlines.isEmpty ? 'الأحجام' : 'الأحجام (${vlines.length})'),
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         TextField(controller: name, maxLength: 80, decoration: const InputDecoration(labelText: 'اسم المنتج', counterText: '', border: OutlineInputBorder())),
         const SizedBox(height: 12),

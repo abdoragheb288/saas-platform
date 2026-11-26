@@ -21,8 +21,19 @@ class NewOrderTab extends StatefulWidget {
 }
 
 class _MenuData {
-  const _MenuData(this.menu, this.cats, this.recipes, this.materials);
-  final List<Rec> menu, cats, recipes;
+  const _MenuData(this.menu, this.cats, this.recipes, this.materials, [this.variants = const []]);
+  final List<Rec> menu, cats, recipes, variants;
+
+  /// Active variants of one product (empty = sold at its own price).
+  List<Rec> variantsOf(String itemId) => [for (final v in variants) if (v['menu_item_id'] == itemId && v['active'] == true) v];
+
+  /// Menu entries for the cart sheet: products plus one synthetic entry per variant, keyed like the cart lines.
+  Map<String, Rec> cartMenu() => {
+        for (final m in menu) m['id'] as String: m,
+        for (final v in variants)
+          for (final m in menu)
+            if (m['id'] == v['menu_item_id']) Cart.lineKey(m['id'] as String, v['id'] as String): {'name': '${m['name']} - ${v['name']}', 'price': v['price']},
+      };
   final Map<String, Rec> materials;
 }
 
@@ -54,7 +65,9 @@ class _NewOrderTabState extends State<NewOrderTab> {
         mats = {for (final m in await r.materials(t)) m['id'] as String: m};
       } catch (_) {}
     }
-    return _MenuData(menu, cats, recipes, mats);
+    var variants = <Rec>[];
+    try { variants = await r.variants(t); } catch (_) {}
+    return _MenuData(menu, cats, recipes, mats, variants);
   }
 
   @override
@@ -129,6 +142,46 @@ class _NewOrderTabState extends State<NewOrderTab> {
     setState(() {});
   }
 
+  /// A product with sizes/flavours: pick one, the cart line is that variant.
+  Future<void> _pickVariant(Rec m, List<Rec> vs) async {
+    final picked = await showModalBottomSheet<Rec>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('${m['name']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 19)),
+            const SizedBox(height: 4),
+            const Text('اختار الحجم أو النوع', style: TextStyle(color: Ds.muted, fontSize: 13)),
+            const SizedBox(height: 10),
+            Flexible(
+              child: ListView(shrinkWrap: true, children: [
+                for (final v in vs)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Pressable(
+                      onTap: () => Navigator.pop(ctx, v),
+                      scale: .98,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        decoration: BoxDecoration(color: Ds.bg, borderRadius: BorderRadius.circular(16)),
+                        child: Row(children: [
+                          Expanded(child: Text('${v['name']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16))),
+                          Text('${money(v['price'] as num)} ج', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: Ds.primaryDark)),
+                        ]),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+    if (picked != null && mounted) _add(Cart.lineKey(m['id'] as String, picked['id'] as String));
+  }
+
   void _remove(String id) => setState(() { attemptKey = null; cart.remove(id); });
 
   Future<void> _openCart(_MenuData d) => showModalBottomSheet<void>(
@@ -139,7 +192,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setSheet) => _CartSheet(
             cart: cart,
-            menu: {for (final m in d.menu) m['id'] as String: m},
+            menu: d.cartMenu(),
             table: table,
             note: note,
             busy: busy,
@@ -164,7 +217,10 @@ class _NewOrderTabState extends State<NewOrderTab> {
         if (s.hasError) return Column(mainAxisAlignment: MainAxisAlignment.center, children: [const Empty('تعذر تحميل القائمة'), TextButton(onPressed: _reload, child: const Text('حاول تاني'))]);
         final d = s.data!;
         final active = d.menu.where((m) => m['active'] == true).toList();
-        final price = {for (final m in active) m['id'] as String: m['price'] as num};
+        final price = {
+          for (final m in active) m['id'] as String: m['price'] as num,
+          for (final m in active) for (final v in d.variantsOf(m['id'] as String)) Cart.lineKey(m['id'] as String, v['id'] as String): v['price'] as num,
+        };
         cart.retainOnly(price.keys.toSet());
         if (active.isEmpty) return const Empty('القائمة فاضية. ضيف منتجات من تبويب «القائمة» الأول.');
         // a deleted category must not leave the screen filtered to nothing
@@ -230,10 +286,14 @@ class _NewOrderTabState extends State<NewOrderTab> {
                                 (_, i) {
                                   final m = sec.items[i];
                                   final id = m['id'] as String;
+                                  final vs = d.variantsOf(id);
+                                  final minP = vs.isEmpty ? null : vs.map((v) => v['price'] as num).reduce((a, b) => a < b ? a : b);
                                   return Reveal(index: i, child: _MenuTile(
-                                    name: '${m['name']}', price: m['price'] as num, qty: cart.qtyOf(id),
+                                    name: '${m['name']}', price: minP ?? m['price'] as num, fromPrice: minP != null, qty: cart.qtyOfItem(id),
                                     lowStock: hasShortage(id, d.recipes, d.materials),
-                                    onAdd: () => _add(id), onRemove: () => _remove(id), onTapAt: (p) => lastTap = p,
+                                    onAdd: vs.isEmpty ? () => _add(id) : () => _pickVariant(m, vs),
+                                    onRemove: () { final k = cart.lastKeyOfItem(id); if (k != null) _remove(k); },
+                                    onTapAt: vs.isEmpty ? (p) => lastTap = p : null,
                                   ));
                                 },
                                 childCount: sec.items.length,
@@ -278,11 +338,12 @@ String _initial(String name) {
 }
 
 class _MenuTile extends StatelessWidget {
-  const _MenuTile({required this.name, required this.price, required this.qty, required this.lowStock, required this.onAdd, required this.onRemove, this.onTapAt});
+  const _MenuTile({this.fromPrice = false, required this.name, required this.price, required this.qty, required this.lowStock, required this.onAdd, required this.onRemove, this.onTapAt});
   final String name;
   final num price;
   final int qty;
   final bool lowStock;
+  final bool fromPrice;
   final VoidCallback onAdd, onRemove;
   final void Function(Offset)? onTapAt;
   @override
@@ -330,7 +391,7 @@ class _MenuTile extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Row(children: [
-              Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: FittedBox(fit: BoxFit.scaleDown, child: Text('${money(price)} ج', style: const TextStyle(color: Ds.ink, fontWeight: FontWeight.w700, fontSize: 16))))),
+              Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: FittedBox(fit: BoxFit.scaleDown, child: Text('${fromPrice ? 'من ' : ''}${money(price)} ج', style: const TextStyle(color: Ds.ink, fontWeight: FontWeight.w700, fontSize: 16))))),
               if (!sel)
                 Container(width: 32, height: 32, decoration: BoxDecoration(color: Ds.primarySoft, borderRadius: BorderRadius.circular(11)), child: const Icon(Icons.add_rounded, size: 21, color: Ds.primary))
               else
