@@ -8,6 +8,8 @@ import 'expenses.dart';
 import 'modifiers.dart';
 import 'tips.dart';
 import 'retail_pack.dart';
+import 'clothing_pack.dart';
+import 'restaurant_pack.dart';
 import 'stock_branch.dart';
 import 'sales_admin.dart';
 import 'pin.dart';
@@ -152,6 +154,38 @@ class TenantHome extends StatelessWidget {
                   subtitle: const Text('وارد بتاريخ انتهاء وتنبيه بالمنتهي', style: TextStyle(fontSize: 12)),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => BatchesPage(repo: repo, tenantId: t['id'] as String))),
+                )),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('reservations'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.event_seat_outlined), title: const Text('الحجوزات', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('طاولة وساعة وعدد الأفراد', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => ReservationsPage(repo: repo, tenantId: t['id'] as String))),
+                )),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('queue_display'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.tv_outlined), title: const Text('شاشة الدور', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('أرقام الجاهز وبيتحضّر', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => ReadyBoardPage(repo: repo, tenantId: t['id'] as String))),
+                )),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('menu_engineering'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.insights_outlined), title: const Text('هندسة المنيو', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('الأصناف الرابحة والضعيفة وتكلفة عالية', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => MenuEngineeringPage(repo: repo, tenantId: t['id'] as String))),
+                )),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('seasons'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.checkroom_outlined), title: const Text('المواسم والراكد', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('موسم الصنف والأصناف اللي واقفة', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => SeasonsPage(repo: repo, tenantId: t['id'] as String))),
                 )),
               if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('tips'))
                 Padding(padding: const EdgeInsets.only(bottom: 16), child: ListTile(

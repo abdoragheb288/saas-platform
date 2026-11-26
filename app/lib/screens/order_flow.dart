@@ -13,6 +13,7 @@ import 'offers.dart';
 import '../features.dart';
 import 'credit.dart';
 import 'common.dart';
+import 'restaurant_pack.dart';
 import 'pin.dart';
 import 'receipt_sheet.dart';
 import '../theme.dart';
@@ -247,6 +248,7 @@ class PrepTab extends StatelessWidget {
                 AnimatedSwitcher(duration: const Duration(milliseconds: 320), switchInCurve: Curves.easeOutCubic, transitionBuilder: (w, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(.2, 0), end: Offset.zero).animate(a), child: w)), child: Row(key: ValueKey('${o['status']}-${o['paid_at'] != null}'), children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?)), const SizedBox(width: 6), _payChip(o), const Spacer(), if (Features.of(context).on('tables')) IconButton(tooltip: 'نسخ تذكرة المطبخ', visualDensity: VisualDensity.compact, onPressed: () async { await Clipboard.setData(ClipboardData(text: kitchenTicketText(o))); if (context.mounted) toast(context, 'اتنسخت تذكرة المطبخ'); }, icon: const Icon(Icons.restaurant_menu_outlined, size: 20))])),
                 const Divider(height: 22),
                 _orderLines(o),
+                CoursePanel(repo: repo, order: o, onChanged: onChanged),
                 const SizedBox(height: 4),
                 FilledButton(
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50), backgroundColor: o['status'] == 'new' ? Ds.ink : (o['status'] == 'preparing' ? Ds.success : Ds.primary)),
