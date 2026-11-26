@@ -35,7 +35,9 @@ String receiptText(Rec order, {String business = ''}) {
 
 /// Kitchen ticket as plain text (no prices): order number, table, time, lines with add-ons, note. Copy it or paste it into any printer app.
 String kitchenTicketText(Rec order) {
-  final items = ((order['order_items'] as List?) ?? const []).cast<Map>();
+  final fired = (order['fired_courses'] as num?) ?? 1;
+  // held courses stay off the ticket until the cashier fires them
+  final items = ((order['order_items'] as List?) ?? const []).cast<Map>().where((i) => ((i['course'] as num?) ?? 1) <= fired).toList();
   final b = StringBuffer();
   b.writeln('تذكرة مطبخ - طلب رقم ${order['number']}');
   final table = order['table_label'];
