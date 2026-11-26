@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import '../logic/receipt.dart';
 import '../data/repo.dart';
 import '../logic/cart.dart';
 import '../logic/payment.dart';
@@ -362,7 +364,7 @@ class CashierTab extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _orderHeader(o),
             const SizedBox(height: 8),
-            Row(children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?)), const Spacer(), IconButton(tooltip: 'عرض', visualDensity: VisualDensity.compact, onPressed: () async { if (await pickPromotion(context, repo, tenantId, o)) onChanged(); }, icon: const Icon(Icons.local_offer_outlined, size: 20)), IconButton(tooltip: 'قائمة أسعار', visualDensity: VisualDensity.compact, onPressed: () async { if (await pickPriceList(context, repo, tenantId, o)) onChanged(); }, icon: const Icon(Icons.price_change_outlined, size: 20)), IconButton(tooltip: 'ربط عميل', visualDensity: VisualDensity.compact, onPressed: () => _link(context, o), icon: const Icon(Icons.person_add_alt_1_outlined, size: 20))]),
+            Row(children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?)), const Spacer(), IconButton(tooltip: 'نسخ الإيصال', visualDensity: VisualDensity.compact, onPressed: () async { await Clipboard.setData(ClipboardData(text: receiptText(o))); if (context.mounted) toast(context, 'اتنسخ الإيصال'); }, icon: const Icon(Icons.receipt_long_outlined)), IconButton(tooltip: 'عرض', visualDensity: VisualDensity.compact, onPressed: () async { if (await pickPromotion(context, repo, tenantId, o)) onChanged(); }, icon: const Icon(Icons.local_offer_outlined, size: 20)), IconButton(tooltip: 'قائمة أسعار', visualDensity: VisualDensity.compact, onPressed: () async { if (await pickPriceList(context, repo, tenantId, o)) onChanged(); }, icon: const Icon(Icons.price_change_outlined, size: 20)), IconButton(tooltip: 'ربط عميل', visualDensity: VisualDensity.compact, onPressed: () => _link(context, o), icon: const Icon(Icons.person_add_alt_1_outlined, size: 20))]),
             const Divider(height: 22),
             _orderLines(o),
             Container(

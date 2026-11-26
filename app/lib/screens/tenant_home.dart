@@ -3,6 +3,8 @@ import '../data/repo.dart';
 import 'common.dart';
 import '../theme.dart';
 import 'order_flow.dart';
+import '../features.dart';
+import 'expenses.dart';
 import 'features_page.dart';
 import 'ticket_thread.dart';
 
@@ -80,6 +82,14 @@ class TenantHome extends StatelessWidget {
                   subtitle: const Text('اقفل أو افتح ميزات حسب نشاطك', style: TextStyle(fontSize: 12)),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => FeaturesPage(repo: repo, tenantId: t['id'] as String))),
+                )),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('expenses'))
+                Padding(padding: const EdgeInsets.only(bottom: 16), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.payments_outlined), title: const Text('المصروفات', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('إيجار ومرتبات وفواتير مع إجمالي لكل فئة', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => ExpensesPage(repo: repo, tenantId: t['id'] as String))),
                 )),
               if (t['status'] == 'active') TicketsCard(repo: repo, tenantId: t['id']),
             ]);
