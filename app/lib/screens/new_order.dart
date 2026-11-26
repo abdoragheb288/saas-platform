@@ -22,19 +22,38 @@ class NewOrderTab extends StatefulWidget {
 }
 
 class _MenuData {
-  const _MenuData(this.menu, this.cats, this.recipes, this.materials, [this.variants = const []]);
-  final List<Rec> menu, cats, recipes, variants;
+  const _MenuData(this.menu, this.cats, this.recipes, this.materials, [this.variants = const [], this.modifiers = const []]);
+  final List<Rec> menu, cats, recipes, variants, modifiers;
 
   /// Active variants of one product (empty = sold at its own price).
   List<Rec> variantsOf(String itemId) => [for (final v in variants) if (v['menu_item_id'] == itemId && v['active'] == true) v];
 
   /// Menu entries for the cart sheet: products plus one synthetic entry per variant, keyed like the cart lines.
-  Map<String, Rec> cartMenu() => {
+  Map<String, Rec> cartMenu(Cart cart) => {
         for (final m in menu) m['id'] as String: m,
         for (final v in variants)
           for (final m in menu)
             if (m['id'] == v['menu_item_id']) Cart.lineKey(m['id'] as String, v['id'] as String): {'name': '${m['name']} - ${v['name']}', 'price': v['price']},
+        for (final k in cart.keys)
+          if (Cart.modsOf(k).isNotEmpty) k: _withMods(k),
       };
+
+  Rec _withMods(String k) {
+    final base = cartMenuBase(Cart.baseKey(k));
+    final ms = [for (final id in Cart.modsOf(k)) ...modifiers.where((m) => m['id'] == id)];
+    return {
+      'name': '${base['name']} + ${ms.map((m) => m['name']).join(' + ')}',
+      'price': (base['price'] as num) + ms.fold<num>(0, (a, m) => a + (m['price'] as num)),
+    };
+  }
+
+  Rec cartMenuBase(String key) {
+    final i = Cart.itemOf(key), v = Cart.variantOf(key);
+    final m = menu.firstWhere((x) => x['id'] == i, orElse: () => <String, dynamic>{'name': '', 'price': 0});
+    if (v == null) return m;
+    final vr = variants.firstWhere((x) => x['id'] == v, orElse: () => <String, dynamic>{'name': '', 'price': m['price']});
+    return {'name': '${m['name']} - ${vr['name']}', 'price': vr['price']};
+  }
   final Map<String, Rec> materials;
 }
 
@@ -55,7 +74,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
 
   Future<_MenuData> _load() async {
     final r = widget.repo, t = widget.tenantId;
-    final variantsOn = Features.of(context).on('variants');
+    final variantsOn = Features.of(context).on('variants'), modsOn = Features.of(context).on('modifiers');
     final menu = await r.menu(t);
     final cats = await r.categories(t);
     var recipes = <Rec>[];
@@ -69,7 +88,9 @@ class _NewOrderTabState extends State<NewOrderTab> {
     }
     var variants = <Rec>[];
     if (variantsOn) { try { variants = await r.variants(t); } catch (_) {} }
-    return _MenuData(menu, cats, recipes, mats, variants);
+    var mods = <Rec>[];
+    if (modsOn) { try { mods = [for (final m in await r.modifiers(t)) if (m['active'] == true) m]; } catch (_) {} }
+    return _MenuData(menu, cats, recipes, mats, variants, mods);
   }
 
   @override
@@ -184,6 +205,59 @@ class _NewOrderTabState extends State<NewOrderTab> {
     if (picked != null && mounted) _add(Cart.lineKey(m['id'] as String, picked['id'] as String));
   }
 
+  /// A product with add-ons (and maybe sizes): choose the size, tick the add-ons, add one line.
+  Future<void> _pickOptions(Rec m, List<Rec> vs, List<Rec> mods) async {
+    String? vid = vs.isEmpty ? null : vs.first['id'] as String;
+    final chosen = <String>{};
+    final key = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+        final base = vid == null ? m['price'] as num : vs.firstWhere((v) => v['id'] == vid)['price'] as num;
+        final extra = mods.where((x) => chosen.contains(x['id'])).fold<num>(0, (a, x) => a + (x['price'] as num));
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('${m['name']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 19)),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView(shrinkWrap: true, children: [
+                  if (vs.isNotEmpty) ...[
+                    const Text('الحجم أو النوع', style: TextStyle(color: Ds.muted, fontSize: 13)),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final v in vs)
+                        ChoiceChip(label: Text('${v['name']}  ${money(v['price'] as num)} ج'), selected: vid == v['id'], onSelected: (_) => set(() => vid = v['id'] as String)),
+                    ]),
+                    const SizedBox(height: 12),
+                  ],
+                  const Text('إضافات', style: TextStyle(color: Ds.muted, fontSize: 13)),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final x in mods)
+                      FilterChip(
+                        label: Text('${x['name']}${(x['price'] as num) > 0 ? '  +${money(x['price'] as num)} ج' : ''}'),
+                        selected: chosen.contains(x['id']),
+                        onSelected: (on) => set(() { if (on) { if (chosen.length < 8) chosen.add(x['id'] as String); } else { chosen.remove(x['id']); } }),
+                      ),
+                  ]),
+                ]),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, Cart.lineKey(m['id'] as String, vid, chosen.toList())),
+                child: Text('إضافة  ${money(base + extra)} ج'),
+              ),
+            ]),
+          ),
+        );
+      }),
+    );
+    if (key != null && mounted) _add(key);
+  }
+
   void _remove(String id) => setState(() { attemptKey = null; cart.remove(id); });
 
   Future<void> _openCart(_MenuData d) => showModalBottomSheet<void>(
@@ -194,7 +268,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setSheet) => _CartSheet(
             cart: cart,
-            menu: d.cartMenu(),
+            menu: d.cartMenu(cart),
             table: table,
             note: note,
             busy: busy,
@@ -223,6 +297,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
           for (final m in active) m['id'] as String: m['price'] as num,
           for (final m in active) for (final v in d.variantsOf(m['id'] as String)) Cart.lineKey(m['id'] as String, v['id'] as String): v['price'] as num,
         };
+        cart.modPrice = {for (final m in d.modifiers) m['id'] as String: m['price'] as num};
         cart.retainOnly(price.keys.toSet());
         if (active.isEmpty) return const Empty('القائمة فاضية. ضيف منتجات من تبويب «القائمة» الأول.');
         // a deleted category must not leave the screen filtered to nothing
@@ -293,9 +368,9 @@ class _NewOrderTabState extends State<NewOrderTab> {
                                   return Reveal(index: i, child: _MenuTile(
                                     name: '${m['name']}', price: minP ?? m['price'] as num, fromPrice: minP != null, qty: cart.qtyOfItem(id),
                                     lowStock: hasShortage(id, d.recipes, d.materials),
-                                    onAdd: vs.isEmpty ? () => _add(id) : () => _pickVariant(m, vs),
+                                    onAdd: d.modifiers.isNotEmpty ? () => _pickOptions(m, vs, d.modifiers) : vs.isEmpty ? () => _add(id) : () => _pickVariant(m, vs),
                                     onRemove: () { final k = cart.lastKeyOfItem(id); if (k != null) _remove(k); },
-                                    onTapAt: vs.isEmpty ? (p) => lastTap = p : null,
+                                    onTapAt: vs.isEmpty && d.modifiers.isEmpty ? (p) => lastTap = p : null,
                                   ));
                                 },
                                 childCount: sec.items.length,

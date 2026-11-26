@@ -242,7 +242,7 @@ class PrepTab extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _orderHeader(o, trailing: o['paid_at'] != null ? null : IconButton(onPressed: () => _cancelOrder(context, repo, o, onChanged), icon: const Icon(Icons.close, size: 20), tooltip: 'إلغاء الطلب', visualDensity: VisualDensity.compact)),
                 const SizedBox(height: 8),
-                AnimatedSwitcher(duration: const Duration(milliseconds: 320), switchInCurve: Curves.easeOutCubic, transitionBuilder: (w, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(.2, 0), end: Offset.zero).animate(a), child: w)), child: Row(key: ValueKey('${o['status']}-${o['paid_at'] != null}'), children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?)), const SizedBox(width: 6), _payChip(o)])),
+                AnimatedSwitcher(duration: const Duration(milliseconds: 320), switchInCurve: Curves.easeOutCubic, transitionBuilder: (w, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(.2, 0), end: Offset.zero).animate(a), child: w)), child: Row(key: ValueKey('${o['status']}-${o['paid_at'] != null}'), children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?)), const SizedBox(width: 6), _payChip(o), const Spacer(), if (Features.of(context).on('tables')) IconButton(tooltip: 'نسخ تذكرة المطبخ', visualDensity: VisualDensity.compact, onPressed: () async { await Clipboard.setData(ClipboardData(text: kitchenTicketText(o))); if (context.mounted) toast(context, 'اتنسخت تذكرة المطبخ'); }, icon: const Icon(Icons.restaurant_menu_outlined, size: 20))])),
                 const Divider(height: 22),
                 _orderLines(o),
                 const SizedBox(height: 4),
@@ -262,6 +262,8 @@ class PrepTab extends StatelessWidget {
 // ---------------------------------------------------------------- cashier
 
 /// Records money collected OUTSIDE the app (cash drawer, card terminal). Nothing is charged from here.
+num _tipOf(num due, int pct) => (due * pct).round() / 100;
+
 class CashierTab extends StatelessWidget {
   const CashierTab({super.key, required this.repo, required this.tenantId, required this.orders, required this.onChanged, this.canAdjust = false});
   final Repo repo;
@@ -282,6 +284,8 @@ class CashierTab extends StatelessWidget {
     var pct = 0;
     var reason = 'عميل دائم';
     var split = false;
+    var tipPct = 0;
+    final tipsOn = Features.of(c).on('tips');
     final cashCtl = TextEditingController();
     final res = await showModalBottomSheet<bool>(
       context: c,
@@ -325,6 +329,13 @@ class CashierTab extends StatelessWidget {
                 Padding(padding: const EdgeInsets.only(top: 8), child: Text(sp == null ? 'اكتب مبلغ نقدي أقل من المطلوب. الباقي بالبطاقة.' : 'نقدًا ${money(sp.cash)} ج + بطاقة ${money(sp.card)} ج', style: TextStyle(color: sp == null ? Ds.muted : Ds.ink, fontWeight: FontWeight.w600))),
               ] else
                 Text(method == 'cash' ? 'سجّل ده بعد ما تستلم الفلوس فعلًا.' : 'سجّل ده بعد ما ماكينة البطاقة تأكد العملية. التطبيق مبيسحبش من أي بطاقة.', style: const TextStyle(color: Ds.muted, height: 1.6)),
+              if (tipsOn) ...[
+                const SizedBox(height: 10),
+                const Text('بقشيش (منفصل عن الإيراد)', style: TextStyle(color: Ds.muted, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 6, children: [for (final p in const [0, 5, 10, 15]) chip(p == 0 ? 'بدون' : '$p%', tipPct == p, () => set(() => tipPct = p))]),
+                if (tipPct > 0) Padding(padding: const EdgeInsets.only(top: 6), child: Text('بقشيش ${money(_tipOf(due, tipPct))} ج بيتسجل لوحده، مش جزء من المطلوب.', style: const TextStyle(color: Ds.muted, fontSize: 12.5))),
+              ],
               const SizedBox(height: 16),
               FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56), backgroundColor: Ds.success), onPressed: canConfirm ? () => Navigator.pop(ctx, true) : null, child: const Text('تم الاستلام')),
               const SizedBox(height: 6),
@@ -343,7 +354,67 @@ class CashierTab extends StatelessWidget {
         } else {
           await repo.payOrder(o['id'] as String, method);
         }
+        if (tipsOn && tipPct > 0) await repo.recordTip(o['id'] as String, method, _tipOf(pct == 0 ? base : amountDue(total, discountFor(total, pct)), tipPct));
       }, () { onChanged(); if (c.mounted) showSuccessCheck(c, label: 'تم التحصيل'); });
+    }
+  }
+
+  /// One card per table that has two or more unpaid orders: pay the whole table at once.
+  List<Widget> _tabCards(BuildContext c, List<Rec> unpaid) {
+    final byTable = <String, List<Rec>>{};
+    for (final o in unpaid) {
+      final t = ((o['table_label'] ?? '') as String).trim();
+      if (t.isNotEmpty && o['status'] != 'cancelled') byTable.putIfAbsent(t, () => []).add(o);
+    }
+    return [
+      for (final e in byTable.entries)
+        if (e.value.length >= 2)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: Ds.card, borderRadius: BorderRadius.circular(Ds.rCard), border: Border.all(color: Ds.primary.withValues(alpha: .35)), boxShadow: Ds.e1),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                const Icon(Icons.table_restaurant_outlined, size: 20),
+                const SizedBox(width: 8),
+                Expanded(child: Text('حساب طاولة ${e.key}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+                Text('${e.value.length} طلبات', style: const TextStyle(color: Ds.muted, fontWeight: FontWeight.w600)),
+              ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                const Text('إجمالي الطاولة', style: TextStyle(color: Ds.muted, fontWeight: FontWeight.w600)),
+                const SizedBox(width: 8),
+                Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: FittedBox(fit: BoxFit.scaleDown, child: Text('${money(e.value.fold<num>(0, (a, o) => a + ((o['due'] ?? o['total']) as num)))} ج', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700))))),
+              ]),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: Ds.ink), onPressed: () => _payTable(c, e.key, e.value, 'cash'), child: const Text('دفع الطاولة نقدًا'))),
+                const SizedBox(width: 10),
+                Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)), onPressed: () => _payTable(c, e.key, e.value, 'card'), child: const Text('بالبطاقة'))),
+              ]),
+            ]),
+          ),
+    ];
+  }
+
+  Future<void> _payTable(BuildContext c, String table, List<Rec> list, String method) async {
+    final sum = list.fold<num>(0, (a, o) => a + ((o['due'] ?? o['total']) as num));
+    final ok = await showModalBottomSheet<bool>(
+      context: c,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 4, 22, 18),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('تسجيل تحصيل ${money(sum)} ج لطاولة $table ${method == 'cash' ? 'نقدًا' : 'بالبطاقة'}؟', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.5)),
+            Text('${list.length} طلبات هتتسجّل مرة واحدة. سجّل ده بعد ما تستلم الفلوس فعلًا.', textAlign: TextAlign.center, style: const TextStyle(color: Ds.muted, height: 1.6)),
+            const SizedBox(height: 16),
+            FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56), backgroundColor: Ds.success), onPressed: () => Navigator.pop(ctx, true), child: const Text('تم استلام حساب الطاولة')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          ]),
+        ),
+      ),
+    );
+    if (ok == true && c.mounted) {
+      await guarded(c, () => repo.payTable(tenantId, table, method), () { onChanged(); if (c.mounted) showSuccessCheck(c, label: 'تم التحصيل'); });
     }
   }
 
@@ -357,6 +428,7 @@ class CashierTab extends StatelessWidget {
       if (unpaid.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [const Text('مستني تحصيل', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)), const SizedBox(width: 8), Expanded(child: Text('${unpaid.length} طلب • ${money(sum)} ج', textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Ds.muted, fontWeight: FontWeight.w600))), IconButton(tooltip: 'العروض وقوائم الأسعار', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => OffersPage(repo: repo, tenantId: tenantId, canEdit: canAdjust))), icon: const Icon(Icons.local_offer_outlined)), if (Features.of(context).on('customers')) IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))])),
       if (unpaid.isEmpty) Align(alignment: AlignmentDirectional.centerEnd, child: Row(mainAxisSize: MainAxisSize.min, children: [if (Features.of(context).on('promotions') || Features.of(context).on('price_lists')) IconButton(tooltip: 'العروض وقوائم الأسعار', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => OffersPage(repo: repo, tenantId: tenantId, canEdit: canAdjust))), icon: const Icon(Icons.local_offer_outlined)), IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))])),
       if (unpaid.isEmpty) const Padding(padding: EdgeInsets.only(top: 40), child: Empty('مفيش طلبات مستنية تحصيل', icon: Icons.receipt_long_outlined)),
+      if (Features.of(context).on('tables')) ..._tabCards(context, unpaid),
       for (final o in unpaid)
         Reveal(index: unpaid.indexOf(o), child: Container(
           margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(14),
