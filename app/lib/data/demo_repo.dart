@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../logic/payment.dart';
 import 'repo.dart';
 
 /// In-memory stand-in used ONLY when no Supabase URL is configured (UI preview
@@ -458,6 +459,99 @@ class DemoRepo implements Repo {
     o['payment_method'] = method;
     o['paid_at'] = DateTime.now().toIso8601String();
     _bus.add(null);
+  }
+
+  num _cap = 10;
+  num _taxRate = 0;
+  bool _taxIncl = true;
+  Rec? _shift;
+  num _cashIn = 0;
+
+  @override
+  Future<Rec> applyDiscount(String id, String kind, num value, String reason) async {
+    final o = _order(id);
+    if (o['paid_at'] != null) throw 'الطلب ده اتسجل له تحصيل';
+    if (value < 0 || (kind == 'percent' && value > 100)) throw 'قيمة الخصم غير صالحة';
+    if (value > 0 && reason.trim().isEmpty) throw 'اكتب سبب الخصم';
+    final total = o['total'] as num;
+    final amt = kind == 'percent' ? discountFor(total, value) : value;
+    if (amt > total) throw 'قيمة الخصم غير صالحة';
+    if (total > 0 && amt * 100 > _cap * total) throw 'الخصم أعلى من الحد المسموح لك. اطلب من المدير';
+    o['discount_amount'] = amt;
+    o['discount_reason'] = amt == 0 ? null : reason;
+    o['due'] = total - amt;
+    _bus.add(null);
+    return {'discount': amt, 'payable': total - amt};
+  }
+
+  @override
+  Future<void> paySplit(String id, List<Map<String, dynamic>> lines) async {
+    final o = _order(id);
+    if (o['status'] == 'cancelled') throw 'الطلب ملغي';
+    if (o['paid_at'] != null) throw 'الطلب ده اتسجل له تحصيل';
+    final due = (o['total'] as num) - ((o['discount_amount'] as num?) ?? 0);
+    final sum = lines.fold<num>(0, (a, l) => a + (l['amount'] as num));
+    if ((sum - due).abs() > 0.004) throw 'مجموع الدفع مش مطابق للمطلوب';
+    for (final l in lines) { if (l['method'] == 'cash') _cashIn += l['amount'] as num; }
+    lines.sort((a, b) => (b['amount'] as num).compareTo(a['amount'] as num));
+    o['payment_method'] = lines.first['method'];
+    o['paid_at'] = DateTime.now().toIso8601String();
+    _bus.add(null);
+  }
+
+  @override
+  Future<Rec> refundOrder(String id, num amount, String method, String reason, bool restock) async {
+    final o = _order(id);
+    if (o['paid_at'] == null) throw 'الطلب ده لسه متدفعش';
+    if (reason.trim().isEmpty) throw 'اكتب سبب المرتجع';
+    final due = (o['total'] as num) - ((o['discount_amount'] as num?) ?? 0);
+    final done = (o['refunded_total'] as num?) ?? 0;
+    if (done + amount > due) throw 'المرتجع أكبر من المبلغ المدفوع';
+    if (restock && done + amount != due) throw 'إرجاع المخزون لازم يكون مع مرتجع كامل';
+    o['refunded_total'] = done + amount;
+    if (restock) {
+      for (final m in _moves.where((m) => m['order_id'] == id && m['reason'] == 'sale').toList()) {
+        _move(m['raw_material_id'] as String, -(m['delta'] as num), 'adjust', id);
+      }
+    }
+    _bus.add(null);
+    return {'refunded_total': done + amount, 'restocked': restock};
+  }
+
+  @override
+  Future<Rec> reportV2(String t, DateTime? day) async {
+    final paid = _orders.where((o) => o['paid_at'] != null).toList();
+    num sum(Iterable<Rec> l, String k) => l.fold<num>(0, (a, o) => a + ((o[k] as num?) ?? 0));
+    final cash = sum(paid.where((o) => o['payment_method'] == 'cash'), 'total');
+    return {'cash_in': cash, 'card_in': sum(paid.where((o) => o['payment_method'] == 'card'), 'total'), 'cash_out': 0, 'card_out': sum(paid, 'refunded_total'), 'refund_count': paid.where((o) => ((o['refunded_total'] as num?) ?? 0) > 0).length, 'discounts': sum(paid, 'discount_amount'), 'tax': 0};
+  }
+
+  @override
+  Future<List<Rec>> paidOrders(String t) async => [
+        for (final o in _orders.reversed.where((o) => o['paid_at'] != null))
+          {...o, 'due': (o['total'] as num) - ((o['discount_amount'] as num?) ?? 0)}
+      ];
+
+  @override
+  Future<Rec> salesSettings(String t) async => {'cashier_discount_cap': _cap, 'tax_rate': _taxRate, 'tax_inclusive': _taxIncl};
+  @override
+  Future<void> saveSalesSettings(String t, num cap, num taxRate, bool inclusive) async {
+    if (cap < 0 || cap > 100 || taxRate < 0 || taxRate > 100) throw 'تعذر حفظ الإعدادات. راجع القيم (٠ إلى ١٠٠)';
+    _cap = cap; _taxRate = taxRate; _taxIncl = inclusive;
+  }
+
+  @override
+  Future<Rec?> currentShift(String t) async => _shift;
+  @override
+  Future<void> openShift(String t, num openingCash) async {
+    _shift ??= {'id': 'shift-1', 'opened_at': DateTime.now().toIso8601String(), 'opening_cash': openingCash};
+    _cashIn = 0;
+  }
+  @override
+  Future<Rec> closeShift(String id, num counted, String? note) async {
+    final exp = (_shift?['opening_cash'] as num? ?? 0) + _cashIn;
+    _shift = null;
+    return {'expected': exp, 'counted': counted, 'difference': drawerDifference(exp, counted)};
   }
 
   @override

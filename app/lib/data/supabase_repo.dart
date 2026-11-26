@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../logic/payment.dart';
 import 'repo.dart';
 
 class SupabaseRepo implements Repo {
@@ -264,6 +265,19 @@ class SupabaseRepo implements Repo {
     'duplicate ingredient': 'المكوّن مكرر في الوصفة',
     'unknown raw material': 'مادة خام غير موجودة في نشاطك',
     'not allowed': 'غير مسموح أو الحساب موقوف',
+    'discount above your limit': 'الخصم أعلى من الحد المسموح لك. اطلب من المدير',
+    'discount reason required': 'اكتب سبب الخصم',
+    'invalid discount': 'قيمة الخصم غير صالحة',
+    'payment does not match the amount due': 'مجموع الدفع مش مطابق للمطلوب',
+    'invalid payment': 'بيانات الدفع غير صالحة',
+    'nothing to pay': 'مفيش مبلغ مطلوب على الطلب',
+    'refund exceeds payment': 'المرتجع أكبر من المبلغ المدفوع',
+    'restock needs a full refund': 'إرجاع المخزون لازم يكون مع مرتجع كامل',
+    'already restocked': 'المخزون اترجّع قبل كده',
+    'refund reason required': 'اكتب سبب المرتجع',
+    'invalid refund': 'بيانات المرتجع غير صالحة',
+    'order is not paid': 'الطلب ده لسه متدفعش',
+    'invalid amount': 'المبلغ غير صالح',
   };
 
   Future<T> _order<T>(Future<T> Function() f) async {
@@ -404,12 +418,20 @@ class SupabaseRepo implements Repo {
       .limit(60));
 
   @override
-  Future<List<Rec>> openOrders(String t) async => _l(await _c
-      .from('orders')
-      .select('id,number,status,table_label,note,total,payment_method,paid_at,created_at,order_items(name,qty,unit_price)')
-      .eq('tenant_id', t)
-      .or('status.in.(new,preparing,ready),and(status.eq.served,paid_at.is.null)')
-      .order('created_at'));
+  Future<List<Rec>> openOrders(String t) async {
+    final rows = _l(await _c
+        .from('orders')
+        .select('id,number,status,table_label,note,total,discount_amount,discount_reason,payment_method,paid_at,created_at,order_items(name,qty,unit_price)')
+        .eq('tenant_id', t)
+        .or('status.in.(new,preparing,ready),and(status.eq.served,paid_at.is.null)')
+        .order('created_at'));
+    final st = await _c.from('tenant_settings').select('tax_rate,tax_inclusive').eq('tenant_id', t).maybeSingle();
+    final rate = (st?['tax_rate'] as num?) ?? 0, incl = (st?['tax_inclusive'] as bool?) ?? true;
+    for (final o in rows) {
+      o['due'] = amountDue((o['total'] as num), (o['discount_amount'] as num?) ?? 0, taxRate: rate, taxInclusive: incl);
+    }
+    return rows;
+  }
 
   @override
   Future<Rec> createOrder(String t, String? table, String? note, List<Map<String, dynamic>> lines, String key) => _order(() async =>
@@ -422,6 +444,59 @@ class SupabaseRepo implements Repo {
   @override
   Future<void> payOrder(String id, String method) =>
       _order(() => _c.rpc('pay_order', params: {'p_order': id, 'p_method': method}));
+
+  @override
+  Future<Rec> applyDiscount(String id, String kind, num value, String reason) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('apply_discount', params: {'p_order': id, 'p_kind': kind, 'p_value': value, 'p_reason': reason}) as Map));
+
+  @override
+  Future<void> paySplit(String id, List<Map<String, dynamic>> lines) =>
+      _order(() => _c.rpc('pay_order_split', params: {'p_order': id, 'p_lines': lines}));
+
+  @override
+  Future<Rec> refundOrder(String id, num amount, String method, String reason, bool restock) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('refund_order', params: {'p_order': id, 'p_amount': amount, 'p_method': method, 'p_reason': reason, 'p_restock': restock}) as Map));
+
+  @override
+  Future<Rec> reportV2(String t, DateTime? day) => _order(() async {
+        final d = day == null ? null : '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+        return Map<String, dynamic>.from(await _c.rpc('report_v2', params: {'p_tenant': t, 'p_day': d}) as Map);
+      });
+
+  @override
+  Future<List<Rec>> paidOrders(String t) async {
+    final since = DateTime.now().toUtc().subtract(const Duration(days: 2)).toIso8601String();
+    final rows = _l(await _c.from('orders').select('id,number,total,discount_amount,tax_amount,refunded_total,payment_method,paid_at')
+        .eq('tenant_id', t).not('paid_at', 'is', null).gte('paid_at', since).order('paid_at', ascending: false).limit(50));
+    for (final o in rows) { o['due'] = (o['total'] as num) - ((o['discount_amount'] as num?) ?? 0) + ((o['tax_amount'] as num?) ?? 0); }
+    return rows;
+  }
+
+  @override
+  Future<Rec> salesSettings(String t) async =>
+      Map<String, dynamic>.from(await _c.from('tenant_settings').select('cashier_discount_cap,tax_rate,tax_inclusive').eq('tenant_id', t).single());
+
+  @override
+  Future<void> saveSalesSettings(String t, num cap, num taxRate, bool inclusive) async {
+    try {
+      await _c.from('tenant_settings').update({'cashier_discount_cap': cap, 'tax_rate': taxRate, 'tax_inclusive': inclusive, 'updated_at': DateTime.now().toUtc().toIso8601String()}).eq('tenant_id', t);
+    } on PostgrestException {
+      throw 'تعذر حفظ الإعدادات. راجع القيم (٠ إلى ١٠٠)';
+    }
+  }
+
+  @override
+  Future<Rec?> currentShift(String t) async {
+    final r = await _c.from('shifts').select('id,opened_at,opening_cash').eq('tenant_id', t).isFilter('closed_at', null).maybeSingle();
+    return r == null ? null : Map<String, dynamic>.from(r);
+  }
+
+  @override
+  Future<void> openShift(String t, num opening) => _order(() => _c.rpc('open_shift', params: {'p_tenant': t, 'p_opening': opening}));
+
+  @override
+  Future<Rec> closeShift(String id, num counted, String? note) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('close_shift', params: {'p_shift': id, 'p_counted': counted, 'p_note': note}) as Map));
 
   @override
   Future<Rec> dailyReport(String t, DateTime? day) => _order(() async {

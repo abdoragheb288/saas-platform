@@ -116,6 +116,24 @@ abstract class Repo {
   Future<Rec> createOrder(String tenantId, String? table, String? note, List<Map<String, dynamic>> lines, String key);
   Future<void> setOrderStatus(String orderId, String status);
   Future<void> payOrder(String orderId, String method);
+  /// Percent or amount discount on an unpaid order. Cashiers are capped by the owner's setting.
+  Future<Rec> applyDiscount(String orderId, String kind, num value, String reason);
+  /// lines: [{method: cash|card, amount}] adding up to the amount due.
+  Future<void> paySplit(String orderId, List<Map<String, dynamic>> lines);
+  /// Owner / manager only. [restock] puts the sold stock back and needs a full refund.
+  Future<Rec> refundOrder(String orderId, num amount, String method, String reason, bool restock);
+  /// Money in and out for the day: cash_in, card_in, cash_out, card_out, refund_count, discounts, tax.
+  Future<Rec> reportV2(String tenantId, DateTime? day);
+  /// Paid orders from the last two days that can still be refunded (newest first): id, number, due, paid_at, refunded_total, payment_method.
+  Future<List<Rec>> paidOrders(String tenantId);
+  /// cashier_discount_cap, tax_rate, tax_inclusive.
+  Future<Rec> salesSettings(String tenantId);
+  Future<void> saveSalesSettings(String tenantId, num cap, num taxRate, bool inclusive);
+  /// The open cash shift, or null.
+  Future<Rec?> currentShift(String tenantId);
+  Future<void> openShift(String tenantId, num openingCash);
+  /// Returns expected, counted and difference.
+  Future<Rec> closeShift(String shiftId, num counted, String? note);
   /// [day] null means today in Cairo time (decided by the server, not the device clock).
   Future<Rec> dailyReport(String tenantId, DateTime? day);
   Future<void> openTicket(String tenantId, String subject, String body);
