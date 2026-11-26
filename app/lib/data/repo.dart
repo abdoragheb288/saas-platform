@@ -284,6 +284,20 @@ abstract class Repo {
   Future<void> setItemSeason(String itemId, String? season);
   /// Units sold per size for one product.
   Future<List<Rec>> sizeCurve(String tenantId, String itemId);
+  /// Turns whole bottles (unit piece) into ml of another material (unit ml). Returns {ml, cost_per_ml, repeat}.
+  Future<Rec> decantBottles(String bottleMaterial, String mlMaterial, num bottles, num mlPerBottle, String key);
+  Future<List<Rec>> itemAttributes(String tenantId, String itemId);
+  Future<String> holdCart(String tenantId, String label, List<Map<String, dynamic>> lines);
+  Future<List<Rec>> heldCarts(String tenantId);
+  /// Returns the held lines and removes the hold in one step.
+  Future<List<dynamic>> recallCart(String id);
+  Future<List<Rec>> supplierDeals(String tenantId);
+  Future<void> saveSupplierDeal(String? id, String supplierId, String materialId, num price, DateTime? from, DateTime? to, String? note);
+  Future<void> removeSupplierDeal(String id);
+  /// Latest changes of material average cost, newest first.
+  Future<List<Rec>> costChanges(String tenantId);
+  /// An empty value removes the attribute.
+  Future<void> setItemAttribute(String itemId, String key, String value);
 }
 
 /// What a failed call says when nothing is known about its result (network down, timeout, expired session).

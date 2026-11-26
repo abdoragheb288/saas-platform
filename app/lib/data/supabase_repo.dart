@@ -251,6 +251,11 @@ class SupabaseRepo implements Repo {
 
   // ---- daily flow. Writes are server functions; their errors are mapped to Arabic messages.
   static const _orderErrors = {
+    'invalid decant': 'الزجاجة لازم تكون بالقطعة والتفريغ لخامة بالمل',
+    'invalid attribute': 'الخاصية أو القيمة مش مظبوطة',
+    'invalid deal': 'سعر الاتفاق أو التواريخ مش مظبوطة',
+    'invalid cart': 'السلة فاضية أو الاسم مش مظبوط',
+    'too many held carts': 'عندك 50 سلة معلّقة، استرجع أو احذف منهم الأول',
     'feature is off': 'الميزة دي مقفولة من إعدادات المميزات',
     'order is closed': 'الطلب اتقفل',
     'invalid course': 'رقم الدور غير صالح',
@@ -923,5 +928,38 @@ class SupabaseRepo implements Repo {
 
   @override
   Future<List<Rec>> sizeCurve(String t, String itemId) async => _l(await _c.rpc('size_curve', params: {'p_tenant': t, 'p_item': itemId, 'p_from': null, 'p_to': null}));
-}
 
+  @override
+  Future<Rec> decantBottles(String bottle, String ml, num bottles, num mlPerBottle, String key) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('decant_bottles', params: {'p_bottle': bottle, 'p_ml': ml, 'p_bottles': bottles, 'p_ml_per_bottle': mlPerBottle, 'p_key': key}) as Map));
+
+  @override
+  Future<List<Rec>> itemAttributes(String t, String itemId) async => _l(await _c.from('item_attributes').select('key,value').eq('tenant_id', t).eq('menu_item_id', itemId).order('key'));
+
+  @override
+  Future<void> setItemAttribute(String itemId, String key, String value) => _order(() => _c.rpc('set_item_attribute', params: {'p_item': itemId, 'p_key': key, 'p_value': value}));
+
+  @override
+  Future<String> holdCart(String t, String label, List<Map<String, dynamic>> lines) => _order(() async => (await _c.rpc('hold_cart', params: {'p_tenant': t, 'p_label': label, 'p_lines': lines})) as String);
+
+  @override
+  Future<List<Rec>> heldCarts(String t) async => _l(await _c.from('held_carts').select('id,label,created_at').eq('tenant_id', t).order('created_at', ascending: false));
+
+  @override
+  Future<List<dynamic>> recallCart(String id) => _order(() async => (await _c.rpc('recall_cart', params: {'p_id': id})) as List<dynamic>);
+
+  @override
+  Future<List<Rec>> supplierDeals(String t) async => _l(await _c.from('supplier_deals').select('id,supplier_id,raw_material_id,unit_price,valid_from,valid_to,note,suppliers(name),raw_materials(name,unit)').eq('tenant_id', t).order('created_at', ascending: false));
+
+  @override
+  Future<void> saveSupplierDeal(String? id, String supplierId, String materialId, num price, DateTime? from, DateTime? to, String? note) {
+    String? d(DateTime? x) => x == null ? null : '${x.year.toString().padLeft(4, '0')}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
+    return _order(() => _c.rpc('upsert_supplier_deal', params: {'p_id': id, 'p_supplier': supplierId, 'p_material': materialId, 'p_price': price, 'p_from': d(from), 'p_to': d(to), 'p_note': note}));
+  }
+
+  @override
+  Future<void> removeSupplierDeal(String id) => _order(() => _c.rpc('remove_supplier_deal', params: {'p_id': id}));
+
+  @override
+  Future<List<Rec>> costChanges(String t) async => _l(await _c.from('material_cost_history').select('old_cost,new_cost,changed_at,raw_materials(name,unit)').eq('tenant_id', t).order('id', ascending: false).limit(60));
+}

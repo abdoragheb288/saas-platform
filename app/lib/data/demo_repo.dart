@@ -1348,4 +1348,59 @@ class DemoRepo implements Repo {
 
   @override
   Future<List<Rec>> sizeCurve(String t, String itemId) async => [];
+
+  final _attrs = <String, Map<String, String>>{};
+
+  @override
+  Future<Rec> decantBottles(String bottle, String ml, num bottles, num mlPerBottle, String key) async => {'ml': bottles * mlPerBottle, 'cost_per_ml': null, 'repeat': false};
+
+  @override
+  Future<List<Rec>> itemAttributes(String t, String itemId) async => [for (final e in (_attrs[itemId] ?? {}).entries) {'key': e.key, 'value': e.value}];
+
+  @override
+  Future<void> setItemAttribute(String itemId, String key, String value) async {
+    final m = _attrs.putIfAbsent(itemId, () => {});
+    if (value.trim().isEmpty) {
+      m.remove(key.trim());
+    } else {
+      m[key.trim()] = value.trim();
+    }
+  }
+
+  final _held = <String, Rec>{};
+  final _deals = <Rec>[];
+
+  @override
+  Future<String> holdCart(String t, String label, List<Map<String, dynamic>> lines) async {
+    if (label.trim().isEmpty || lines.isEmpty) throw 'السلة فاضية أو الاسم مش مظبوط';
+    final id = 'h${_held.length + 1}-${DateTime.now().microsecondsSinceEpoch}';
+    _held[id] = {'id': id, 'label': label.trim(), 'created_at': DateTime.now().toIso8601String(), 'lines': lines};
+    return id;
+  }
+
+  @override
+  Future<List<Rec>> heldCarts(String t) async => [for (final h in _held.values) {'id': h['id'], 'label': h['label'], 'created_at': h['created_at']}];
+
+  @override
+  Future<List<dynamic>> recallCart(String id) async {
+    final h = _held.remove(id);
+    if (h == null) throw 'مش مسموح';
+    return h['lines'] as List<dynamic>;
+  }
+
+  @override
+  Future<List<Rec>> supplierDeals(String t) async => List.of(_deals);
+
+  @override
+  Future<void> saveSupplierDeal(String? id, String supplierId, String materialId, num price, DateTime? from, DateTime? to, String? note) async {
+    if (price <= 0 || (from != null && to != null && to.isBefore(from))) throw 'سعر الاتفاق أو التواريخ مش مظبوطة';
+    _deals.removeWhere((d) => d['id'] == id);
+    _deals.add({'id': id ?? 'd${_deals.length + 1}', 'supplier_id': supplierId, 'raw_material_id': materialId, 'unit_price': price, 'valid_from': from?.toIso8601String(), 'valid_to': to?.toIso8601String(), 'note': note, 'suppliers': {'name': supplierId}, 'raw_materials': {'name': materialId, 'unit': 'g'}});
+  }
+
+  @override
+  Future<void> removeSupplierDeal(String id) async => _deals.removeWhere((d) => d['id'] == id);
+
+  @override
+  Future<List<Rec>> costChanges(String t) async => [];
 }
