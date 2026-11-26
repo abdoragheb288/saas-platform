@@ -41,8 +41,18 @@ class UnreadBadge extends StatelessWidget {
       );
 }
 
-void toast(BuildContext c, String m) =>
-    ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
+/// Shown at the top of the screen so it never covers the buttons the user needs next (submit, pay, nav bar).
+void toast(BuildContext c, String m) {
+  final h = MediaQuery.of(c).size.height;
+  ScaffoldMessenger.of(c)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text(m),
+      behavior: SnackBarBehavior.floating,
+      margin: EdgeInsets.fromLTRB(12, 0, 12, h - 130),
+      duration: const Duration(seconds: 3),
+    ));
+}
 
 Future<void> guarded(BuildContext c, Future<void> Function() f, [VoidCallback? after]) async {
   try {

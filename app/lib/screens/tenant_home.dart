@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import 'common.dart';
+import 'order_flow.dart';
 import 'ticket_thread.dart';
 
 const _moduleNames = {'cashier': 'الكاشير', 'inventory': 'المخزون', 'recipes': 'الوصفات', 'purchasing': 'المشتريات', 'stocktake': 'الجرد', 'payroll': 'الرواتب', 'central_warehouse': 'المخزن المركزي'};
@@ -23,7 +24,7 @@ class TenantHome extends StatelessWidget {
             if (list.isEmpty) return _Create(repo: repo, onDone: reload);
             final t = list.first['tenants'] as Map;
             final sub = (t['subscriptions'] is List ? ((t['subscriptions'] as List).isEmpty ? null : (t['subscriptions'] as List).first) : t['subscriptions']) as Map?;
-            return ListView(padding: const EdgeInsets.all(20), children: [
+            final account = ListView(padding: const EdgeInsets.all(20), children: [
               Text('${t['name']}', style: Theme.of(c).textTheme.headlineSmall),
               const SizedBox(height: 6),
               Row(children: [StatusChip(t['status']), const SizedBox(width: 8), Text('الباقة: ${(sub?['plans'] as Map?)?['name'] ?? '-'}'), const SizedBox(width: 8), StatusChip(sub?['status'])]),
@@ -33,16 +34,25 @@ class TenantHome extends StatelessWidget {
               const SizedBox(height: 8),
               Wrap(spacing: 10, runSpacing: 10, children: [
                 for (final m in _moduleNames.entries)
-                  m.key == 'inventory'
+                  (m.key == 'inventory' || m.key == 'cashier')
                       ? Chip(avatar: const Icon(Icons.check_circle, size: 16, color: Colors.green), label: Text('${m.value} (متاح)'))
                       : Chip(avatar: const Icon(Icons.lock_clock, size: 16), label: Text('${m.value} (غير متاح بعد)', style: const TextStyle(color: Colors.grey))),
               ]),
-              const Padding(padding: EdgeInsets.only(top: 6), child: Text('وحدة المخزون فقط مفعلة في هذه النسخة التجريبية. باقي الوحدات لم تُبنَ بعد.', style: TextStyle(color: Colors.grey, fontSize: 12))),
+              const Padding(padding: EdgeInsets.only(top: 6), child: Text('المتاح في هذه النسخة التجريبية: مسار الطلب والتحضير والكاشير وتقرير اليوم، ووحدة المخزون الأساسية. باقي الوحدات لم تُبنَ بعد.', style: TextStyle(color: Colors.grey, fontSize: 12))),
               const SizedBox(height: 24),
               if (t['status'] == 'active') ItemsCard(repo: repo, tenantId: t['id']),
               const SizedBox(height: 16),
               if (t['status'] == 'active') TicketsCard(repo: repo, tenantId: t['id']),
             ]);
+            final mods = (t['tenant_modules'] as List? ?? const []).cast<Map>();
+            final hasCashier = mods.any((m) => m['module_code'] == 'cashier' && m['enabled'] == true);
+            if (t['status'] != 'active' || !hasCashier) return account;
+            return OrderFlow(
+              repo: repo,
+              tenantId: t['id'],
+              canManageMenu: const ['owner', 'manager'].contains(list.first['role']),
+              account: account,
+            );
           },
         ),
       );
