@@ -273,6 +273,10 @@ class SupabaseRepo implements Repo {
     'discount above your limit': 'الخصم أعلى من الحد المسموح لك. اطلب من المدير',
     'discount reason required': 'اكتب سبب الخصم',
     'invalid discount': 'قيمة الخصم غير صالحة',
+    'promotion not available': 'العرض ده مش متاح دلوقتي',
+    'order below the promotion minimum': 'قيمة الطلب أقل من الحد الأدنى للعرض',
+    'price list not available': 'قائمة الأسعار دي مش متاحة',
+    'remove the discount first': 'شيل الخصم الأول وبعدين غيّر قائمة الأسعار',
     'payment does not match the amount due': 'مجموع الدفع مش مطابق للمطلوب',
     'invalid payment': 'بيانات الدفع غير صالحة',
     'nothing to pay': 'مفيش مبلغ مطلوب على الطلب',
@@ -323,6 +327,97 @@ class SupabaseRepo implements Repo {
   @override
   Future<List<Rec>> menu(String t) async =>
       _l(await _c.from('menu_items').select('id,name,price,active,category_id,brand_id,barcode').eq('tenant_id', t).order('name'));
+
+  @override
+  Future<List<Rec>> promotions(String t) async =>
+      _l(await _c.from('promotions').select('id,name,kind,value,min_total,active').eq('tenant_id', t).order('name'));
+
+  @override
+  Future<String> savePromotion(String t, String? id, String name, String kind, num value, num minTotal, bool active) => _order(() async {
+        try {
+          if (id == null) {
+            final r = await _c.from('promotions').insert({'tenant_id': t, 'name': name, 'kind': kind, 'value': value, 'min_total': minTotal}).select('id').single();
+            return r['id'] as String;
+          }
+          await _c.from('promotions').update({'name': name, 'kind': kind, 'value': value, 'min_total': minTotal, 'active': active}).eq('id', id);
+          return id;
+        } on PostgrestException catch (e) {
+          throw e.code == '23505' ? 'في عرض بنفس الاسم' : 'تعذر حفظ العرض';
+        }
+      });
+
+  @override
+  Future<void> deletePromotion(String id) => _order(() async { await _c.from('promotions').delete().eq('id', id); });
+
+  @override
+  Future<List<Rec>> priceLists(String t) async =>
+      _l(await _c.from('price_lists').select('id,name,active').eq('tenant_id', t).order('name'));
+
+  @override
+  Future<String> savePriceList(String t, String? id, String name, bool active) => _order(() async {
+        try {
+          if (id == null) {
+            final r = await _c.from('price_lists').insert({'tenant_id': t, 'name': name}).select('id').single();
+            return r['id'] as String;
+          }
+          await _c.from('price_lists').update({'name': name, 'active': active}).eq('id', id);
+          return id;
+        } on PostgrestException catch (e) {
+          throw e.code == '23505' ? 'في قائمة أسعار بنفس الاسم' : 'تعذر حفظ القائمة';
+        }
+      });
+
+  @override
+  Future<void> deletePriceList(String id) => _order(() async { await _c.from('price_lists').delete().eq('id', id); });
+
+  @override
+  Future<List<Rec>> priceListItems(String listId) async =>
+      _l(await _c.from('price_list_items').select('menu_item_id,variant_id,price').eq('price_list_id', listId));
+
+  @override
+  Future<void> setPriceListItems(String t, String listId, List<Map<String, dynamic>> rows) => _order(() async {
+        await _c.from('price_list_items').delete().eq('price_list_id', listId);
+        if (rows.isNotEmpty) {
+          await _c.from('price_list_items').insert([for (final r in rows) {'tenant_id': t, 'price_list_id': listId, 'menu_item_id': r['menu_item_id'], 'variant_id': r['variant_id'], 'price': r['price']}]);
+        }
+      });
+
+  @override
+  Future<Rec> applyPromotion(String orderId, String? promotionId) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('apply_promotion', params: {'p_order': orderId, 'p_promo': promotionId}) as Map));
+
+  @override
+  Future<Rec> applyPriceList(String orderId, String? listId) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('apply_price_list', params: {'p_order': orderId, 'p_list': listId}) as Map));
+
+  @override
+  Future<List<Rec>> variants(String t) async {
+    try {
+      return _l(await _c.from('product_variants').select('id,menu_item_id,name,price,active').eq('tenant_id', t).order('created_at'));
+    } on PostgrestException {
+      return []; // older database without variants: the menu still works
+    }
+  }
+
+  @override
+  Future<void> saveVariants(String t, String itemId, List<Map<String, dynamic>> rows) async {
+    try {
+      final old = _l(await _c.from('product_variants').select('id').eq('menu_item_id', itemId));
+      final keep = {for (final r in rows) if (r['id'] != null) r['id'] as String};
+      for (final o in old) {
+        if (!keep.contains(o['id'])) await _c.from('product_variants').delete().eq('id', o['id'] as String);
+      }
+      for (final r in rows) {
+        if (r['id'] != null) {
+          await _c.from('product_variants').update({'name': r['name'], 'price': r['price'], 'active': true}).eq('id', r['id'] as String);
+        } else {
+          await _c.from('product_variants').insert({'tenant_id': t, 'menu_item_id': itemId, 'name': r['name'], 'price': r['price']});
+        }
+      }
+    } on PostgrestException catch (e) {
+      throw e.code == '23505' ? 'اسم الحجم متكرر في نفس المنتج' : 'تعذر حفظ الأحجام';
+    }
+  }
 
   @override
   Future<List<Rec>> brands(String t) async =>

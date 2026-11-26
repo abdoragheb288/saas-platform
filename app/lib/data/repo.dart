@@ -83,6 +83,28 @@ abstract class Repo {
   /// [barcode] and [brandName] are optional (empty = none). A new brand name creates the brand (owner / manager).
   Future<String> saveMenuItem(String tenantId, String? id, String name, num price, bool active, {String? categoryId, String? barcode, String? brandName});
   Future<List<Rec>> brands(String tenantId);
+  /// Every variant (size, flavour) of the business: id, menu_item_id, name, price, active.
+  Future<List<Rec>> variants(String tenantId);
+
+  // promotions and price lists (owner / manager write, everyone in the business reads)
+  Future<List<Rec>> promotions(String tenantId);
+  /// [kind] is percent or amount. Returns the promotion id.
+  Future<String> savePromotion(String tenantId, String? id, String name, String kind, num value, num minTotal, bool active);
+  Future<void> deletePromotion(String id);
+  Future<List<Rec>> priceLists(String tenantId);
+  Future<String> savePriceList(String tenantId, String? id, String name, bool active);
+  Future<void> deletePriceList(String id);
+  /// Prices of one list: menu_item_id, variant_id (null = the product itself), price.
+  Future<List<Rec>> priceListItems(String listId);
+  /// Replaces the prices of a list. A product left out keeps its menu price.
+  Future<void> setPriceListItems(String tenantId, String listId, List<Map<String, dynamic>> rows);
+  /// On an unpaid order. [promotionId] null removes the promotion. Returns discount and payable.
+  Future<Rec> applyPromotion(String orderId, String? promotionId);
+  /// On an unpaid order without a discount. [listId] null puts the lines back to menu prices. Returns total and payable.
+  Future<Rec> applyPriceList(String orderId, String? listId);
+  /// Replaces the variants of one product with [rows] (each: optional id, name, price). Rows left out are deleted;
+  /// past orders keep their line name and price. Empty list = the product has no variants.
+  Future<void> saveVariants(String tenantId, String menuItemId, List<Map<String, dynamic>> rows);
   Future<List<Rec>> categories(String tenantId);
   Future<String> saveCategory(String tenantId, String? id, String name);
   /// Products in the category are kept and become uncategorised.

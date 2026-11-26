@@ -406,8 +406,15 @@ class DemoRepo implements Repo {
       final m = _menu.where((x) => x['id'] == l['menu_item_id'] && x['active'] == true).toList();
       final q = l['qty'];
       if (m.isEmpty || q is! int || q < 1 || q > 99) throw 'صنف في الطلب اتوقف أو اتحذف، راجع القائمة';
-      items.add({'menu_item_id': m.first['id'], 'name': m.first['name'], 'qty': q, 'unit_price': m.first['price']});
-      total += (m.first['price'] as num) * q;
+      var nm = m.first['name'], up = m.first['price'] as num;
+      final vid = l['variant_id'];
+      if (vid != null) {
+        final v = _variants.where((x) => x['id'] == vid && x['menu_item_id'] == m.first['id'] && x['active'] == true).toList();
+        if (v.isEmpty) throw 'صنف في الطلب اتوقف أو اتحذف، راجع القائمة';
+        nm = '${m.first['name']} - ${v.first['name']}'; up = v.first['price'] as num;
+      }
+      items.add({'menu_item_id': m.first['id'], 'name': nm, 'qty': q, 'unit_price': up, 'variant_id': vid});
+      total += up * q;
     }
     final number = _orders.isEmpty ? 1 : (_orders.map((o) => o['number'] as int).reduce((a, b) => a > b ? a : b) + 1);
     final o = {'id': 'o$number', 'number': number, 'status': 'new', 'table_label': (table ?? '').trim().isEmpty ? null : table!.trim(),
@@ -602,6 +609,92 @@ class DemoRepo implements Repo {
     if (unitCost == null) { _costs.remove(id); } else { _costs[id] = unitCost; }
   }
   final _brands = <Rec>[];
+  final _variants = <Rec>[];
+  final _promos = <Rec>[];
+  final _lists = <Rec>[];
+  final _listItems = <String, List<Rec>>{};
+  @override
+  Future<List<Rec>> promotions(String t) async => List.of(_promos);
+  @override
+  Future<String> savePromotion(String t, String? id, String name, String kind, num value, num minTotal, bool active) async {
+    if (_promos.any((p) => p['name'] == name && p['id'] != id)) throw 'في عرض بنفس الاسم';
+    final rec = {'id': id ?? 'p${_promos.length + 1}', 'name': name, 'kind': kind, 'value': value, 'min_total': minTotal, 'active': active};
+    final i = _promos.indexWhere((p) => p['id'] == id);
+    if (i < 0) { _promos.add(rec); } else { _promos[i] = rec; }
+    return rec['id'] as String;
+  }
+  @override
+  Future<void> deletePromotion(String id) async => _promos.removeWhere((p) => p['id'] == id);
+  @override
+  Future<List<Rec>> priceLists(String t) async => List.of(_lists);
+  @override
+  Future<String> savePriceList(String t, String? id, String name, bool active) async {
+    if (_lists.any((p) => p['name'] == name && p['id'] != id)) throw 'في قائمة أسعار بنفس الاسم';
+    final rec = {'id': id ?? 'pl${_lists.length + 1}', 'name': name, 'active': active};
+    final i = _lists.indexWhere((p) => p['id'] == id);
+    if (i < 0) { _lists.add(rec); } else { _lists[i] = rec; }
+    return rec['id'] as String;
+  }
+  @override
+  Future<void> deletePriceList(String id) async { _lists.removeWhere((p) => p['id'] == id); _listItems.remove(id); }
+  @override
+  Future<List<Rec>> priceListItems(String listId) async => List.of(_listItems[listId] ?? const <Rec>[]);
+  @override
+  Future<void> setPriceListItems(String t, String listId, List<Map<String, dynamic>> rows) async {
+    _listItems[listId] = [for (final r in rows) {'menu_item_id': r['menu_item_id'], 'variant_id': r['variant_id'], 'price': r['price']}];
+  }
+  @override
+  Future<Rec> applyPromotion(String orderId, String? promotionId) async {
+    final o = _order(orderId);
+    if (o['paid_at'] != null) throw 'الطلب ده اتسجل له تحصيل';
+    final total = o['total'] as num;
+    num amt = 0;
+    if (promotionId != null) {
+      final p = _promos.where((x) => x['id'] == promotionId && x['active'] == true).toList();
+      if (p.isEmpty) throw 'العرض ده مش متاح دلوقتي';
+      if (total < (p.first['min_total'] as num)) throw 'قيمة الطلب أقل من الحد الأدنى للعرض';
+      final v = p.first['value'] as num;
+      amt = p.first['kind'] == 'percent' ? discountFor(total, v) : (v > total ? total : v);
+      o['discount_reason'] = 'عرض: ${p.first['name']}';
+    } else {
+      o['discount_reason'] = null;
+    }
+    o['discount_amount'] = amt;
+    o['due'] = total - amt;
+    _bus.add(null);
+    return {'discount': amt, 'payable': total - amt};
+  }
+  @override
+  Future<Rec> applyPriceList(String orderId, String? listId) async {
+    final o = _order(orderId);
+    if (o['paid_at'] != null) throw 'الطلب ده اتسجل له تحصيل';
+    if (((o['discount_amount'] as num?) ?? 0) > 0) throw 'شيل الخصم الأول وبعدين غيّر قائمة الأسعار';
+    if (listId != null && !_lists.any((l) => l['id'] == listId && l['active'] == true)) throw 'قائمة الأسعار دي مش متاحة';
+    num tot = 0;
+    for (final i in (o['order_items'] as List)) {
+      final its = _listItems[listId] ?? const <Rec>[];
+      final hit = its.where((x) => x['menu_item_id'] == i['menu_item_id'] && x['variant_id'] == i['variant_id']).toList();
+      final base = _menu.where((m) => m['id'] == i['menu_item_id']).toList();
+      final vbase = _variants.where((v) => v['id'] == i['variant_id']).toList();
+      i['unit_price'] = hit.isNotEmpty ? hit.first['price'] : (vbase.isNotEmpty ? vbase.first['price'] : (base.isNotEmpty ? base.first['price'] : i['unit_price']));
+      tot += (i['unit_price'] as num) * (i['qty'] as int);
+    }
+    o['total'] = tot;
+    o['due'] = tot;
+    _bus.add(null);
+    return {'total': tot, 'payable': tot};
+  }
+  @override
+  Future<List<Rec>> variants(String t) async => List.of(_variants);
+  @override
+  Future<void> saveVariants(String t, String itemId, List<Map<String, dynamic>> rows) async {
+    final names = rows.map((r) => '${r['name']}'.trim()).toList();
+    if (names.toSet().length != names.length) throw 'اسم الحجم متكرر في نفس المنتج';
+    _variants.removeWhere((v) => v['menu_item_id'] == itemId);
+    for (final r in rows) {
+      _variants.add({'id': (r['id'] as String?) ?? 'v${_variants.length + 1}_${r['name']}', 'menu_item_id': itemId, 'name': '${r['name']}'.trim(), 'price': r['price'], 'active': true});
+    }
+  }
   @override
   Future<List<Rec>> brands(String t) async => List.of(_brands);
   final _customers = <Rec>[];
