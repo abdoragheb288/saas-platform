@@ -234,7 +234,7 @@ class SupabaseRepo implements Repo {
   @override
   Future<List<Rec>> myTenants() async => _l(await _c
       .from('tenant_members')
-      .select('role, tenants(id,name,status,subscriptions(status,current_period_end,plans(name)))'));
+      .select('role, tenants(id,name,status,tenant_modules(module_code,enabled),subscriptions(status,current_period_end,plans(name)))'));
 
   @override
   Future<String> createTenant(String name, String plan) async =>
@@ -247,6 +247,72 @@ class SupabaseRepo implements Repo {
   @override
   Future<void> addItem(String t, String name, num qty) =>
       _c.from('items').insert({'tenant_id': t, 'name': name, 'qty': qty});
+
+  // ---- daily flow. Writes are server functions; their errors are mapped to Arabic messages.
+  static const _orderErrors = {
+    'order already paid': 'الطلب ده اتسجل له تحصيل بطريقة تانية',
+    'order is cancelled': 'الطلب ملغي',
+    'a paid order cannot be cancelled': 'الطلب المدفوع مينفعش يتلغي',
+    'invalid status change': 'حالة الطلب اتغيرت، حدّث الشاشة',
+    'order cannot be cancelled': 'الطلب اتسلّم أو اتلغى قبل كده',
+    'unknown or inactive menu item': 'صنف في الطلب اتوقف أو اتحذف، راجع القائمة',
+    'cashier module is not enabled': 'وحدة الكاشير غير مفعلة في باقتك',
+    'not allowed': 'غير مسموح أو الحساب موقوف',
+  };
+
+  Future<T> _order<T>(Future<T> Function() f) async {
+    try {
+      return await f();
+    } on PostgrestException catch (e) {
+      throw _orderErrors[e.message] ?? 'تعذر تنفيذ العملية';
+    } on Exception {
+      // network down, timeout, expired session: nothing is known about the result, so say so
+      throw 'تعذر الاتصال. اتأكد من الإنترنت وحاول تاني';
+    }
+  }
+
+  @override
+  Future<List<Rec>> menu(String t) async =>
+      _l(await _c.from('menu_items').select('id,name,price,active').eq('tenant_id', t).order('name'));
+
+  @override
+  Future<void> saveMenuItem(String t, String? id, String name, num price, bool active) async {
+    try {
+      if (id == null) {
+        await _c.from('menu_items').insert({'tenant_id': t, 'name': name, 'price': price, 'active': active});
+      } else {
+        await _c.from('menu_items').update({'name': name, 'price': price, 'active': active}).eq('id', id);
+      }
+    } on PostgrestException catch (e) {
+      throw e.code == '23505' ? 'الصنف ده موجود بالاسم نفسه' : 'تعذر حفظ الصنف';
+    }
+  }
+
+  @override
+  Future<List<Rec>> openOrders(String t) async => _l(await _c
+      .from('orders')
+      .select('id,number,status,table_label,note,total,payment_method,paid_at,created_at,order_items(name,qty,unit_price)')
+      .eq('tenant_id', t)
+      .or('status.in.(new,preparing,ready),and(status.eq.served,paid_at.is.null)')
+      .order('created_at'));
+
+  @override
+  Future<Rec> createOrder(String t, String? table, String? note, List<Map<String, dynamic>> lines, String key) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('create_order', params: {'p_tenant': t, 'p_table': table, 'p_note': note, 'p_lines': lines, 'p_key': key}) as Map));
+
+  @override
+  Future<void> setOrderStatus(String id, String status) =>
+      _order(() => _c.rpc('set_order_status', params: {'p_order': id, 'p_status': status}));
+
+  @override
+  Future<void> payOrder(String id, String method) =>
+      _order(() => _c.rpc('pay_order', params: {'p_order': id, 'p_method': method}));
+
+  @override
+  Future<Rec> dailyReport(String t, DateTime? day) => _order(() async {
+        final d = day == null ? null : '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+        return Map<String, dynamic>.from(await _c.rpc('daily_report', params: {'p_tenant': t, 'p_day': d}) as Map);
+      });
 
   @override
   Future<void> openTicket(String t, String s, String b) async {

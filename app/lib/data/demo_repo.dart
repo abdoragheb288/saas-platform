@@ -105,7 +105,14 @@ class DemoRepo implements Repo {
   @override
   Future<void> savePlan(Rec p) async {
     _need('plans.edit');
-    _log('UPDATE', 'plans', '${p['id']}');
+    if (p['id'] == null) {
+      _plans.add({'id': p['code'], 'name': p['name'], 'price_egp': p['price_egp'], 'limits': p['limits'], 'modules': p['modules'], 'active': p['active']});
+      _log('INSERT', 'plans', '${p['code']}');
+    } else {
+      final i = _plans.indexWhere((x) => x['id'] == p['id']);
+      _plans[i] = {..._plans[i], 'name': p['name'], 'price_egp': p['price_egp'], 'limits': p['limits'], 'modules': p['modules'], 'active': p['active']};
+      _log('UPDATE', 'plans', '${p['id']}');
+    }
   }
 
   @override
@@ -246,10 +253,124 @@ class DemoRepo implements Repo {
 
   @override
   Future<List<Rec>> myTenants() async => [
-        {'role': 'owner', 'tenants': {'id': 't1', 'name': 'كافيه الندى', 'status': 'active', 'subscriptions': {'status': 'active', 'current_period_end': '2026-12-10', 'plans': {'name': 'تشغيل'}}}}
+        {'role': 'owner', 'tenants': {'id': 't1', 'name': 'كافيه الندى', 'status': 'active', 'tenant_modules': [{'module_code': 'cashier', 'enabled': true}, {'module_code': 'inventory', 'enabled': true}], 'subscriptions': {'status': 'active', 'current_period_end': '2026-12-10', 'plans': {'name': 'تشغيل'}}}}
       ];
   @override
   Future<String> createTenant(String name, String planCode) async => 't1';
+  // ---- daily flow (in-memory; mirrors the server rules in migration 0009)
+  final _menu = <Rec>[
+    {'id': 'm1', 'name': 'لاتيه', 'price': 45.5, 'active': true},
+    {'id': 'm2', 'name': 'كرواسون', 'price': 30, 'active': true},
+    {'id': 'm3', 'name': 'شاي', 'price': 15, 'active': true},
+    {'id': 'm4', 'name': 'عصير برتقال', 'price': 40, 'active': true},
+    {'id': 'm5', 'name': 'ساندوتش جبنة', 'price': 55, 'active': false},
+  ];
+  final _orders = <Rec>[];
+
+  @override
+  Future<List<Rec>> menu(String t) async => List.of(_menu);
+
+  @override
+  Future<void> saveMenuItem(String t, String? id, String name, num price, bool active) async {
+    if (price < 0 || price > 100000) throw 'السعر غير صالح';
+    if (_menu.any((m) => m['name'] == name && m['id'] != id)) throw 'الصنف ده موجود بالاسم نفسه';
+    if (id == null) {
+      _menu.add({'id': 'm${_menu.length + 1}', 'name': name, 'price': price, 'active': active});
+    } else {
+      final i = _menu.indexWhere((m) => m['id'] == id);
+      _menu[i] = {..._menu[i], 'name': name, 'price': price, 'active': active};
+    }
+  }
+
+  @override
+  Future<List<Rec>> openOrders(String t) async => _orders.where((o) {
+        final s = o['status'];
+        return s == 'new' || s == 'preparing' || s == 'ready' || (s == 'served' && o['paid_at'] == null);
+      }).toList();
+
+  @override
+  Future<Rec> createOrder(String t, String? table, String? note, List<Map<String, dynamic>> lines, String key) async {
+    final again = _orders.where((o) => o['client_key'] == key).toList();
+    if (again.isNotEmpty) return {'id': again.first['id'], 'number': again.first['number'], 'total': again.first['total']};
+    if (lines.isEmpty || lines.length > 50) throw 'تعذر تنفيذ العملية';
+    final items = <Rec>[];
+    num total = 0;
+    for (final l in lines) {
+      final m = _menu.where((x) => x['id'] == l['menu_item_id'] && x['active'] == true).toList();
+      final q = l['qty'];
+      if (m.isEmpty || q is! int || q < 1 || q > 99) throw 'صنف في الطلب اتوقف أو اتحذف، راجع القائمة';
+      items.add({'name': m.first['name'], 'qty': q, 'unit_price': m.first['price']});
+      total += (m.first['price'] as num) * q;
+    }
+    final number = _orders.isEmpty ? 1 : (_orders.map((o) => o['number'] as int).reduce((a, b) => a > b ? a : b) + 1);
+    final o = {'id': 'o$number', 'number': number, 'status': 'new', 'table_label': (table ?? '').trim().isEmpty ? null : table!.trim(),
+      'note': (note ?? '').trim().isEmpty ? null : note!.trim(), 'total': total, 'client_key': key, 'paid_at': null, 'payment_method': null,
+      'created_at': DateTime.now().toIso8601String(), 'order_items': items};
+    _orders.add(o);
+    _bus.add(null);
+    return {'id': o['id'], 'number': number, 'total': total};
+  }
+
+  Rec _order(String id) => _orders.firstWhere((o) => o['id'] == id);
+
+  @override
+  Future<void> setOrderStatus(String id, String status) async {
+    final o = _order(id);
+    final from = o['status'];
+    if (from == status) return;
+    if (status == 'cancelled') {
+      if (o['paid_at'] != null) throw 'الطلب المدفوع مينفعش يتلغي';
+      if (!const ['new', 'preparing', 'ready'].contains(from)) throw 'الطلب اتسلّم أو اتلغى قبل كده';
+    } else {
+      const prev = {'preparing': 'new', 'ready': 'preparing', 'served': 'ready'};
+      if (prev[status] != from) throw 'حالة الطلب اتغيرت، حدّث الشاشة';
+    }
+    o['status'] = status;
+    if (status == 'cancelled') o['cancelled_at'] = DateTime.now().toIso8601String();
+    _bus.add(null);
+  }
+
+  @override
+  Future<void> payOrder(String id, String method) async {
+    final o = _order(id);
+    if (!const ['cash', 'card'].contains(method)) throw 'تعذر تنفيذ العملية';
+    if (o['status'] == 'cancelled') throw 'الطلب ملغي';
+    if (o['paid_at'] != null) {
+      if (o['payment_method'] == method) return;
+      throw 'الطلب ده اتسجل له تحصيل بطريقة تانية';
+    }
+    o['payment_method'] = method;
+    o['paid_at'] = DateTime.now().toIso8601String();
+    _bus.add(null);
+  }
+
+  @override
+  Future<Rec> dailyReport(String t, DateTime? day) async {
+    final d = day ?? DateTime.now();
+    bool same(String? iso) {
+      if (iso == null) return false;
+      final x = DateTime.parse(iso);
+      return x.year == d.year && x.month == d.month && x.day == d.day;
+    }
+    final paid = _orders.where((o) => same(o['paid_at'] as String?)).toList();
+    num sum(Iterable<Rec> l) => l.fold<num>(0, (a, o) => a + (o['total'] as num));
+    final unpaid = _orders.where((o) => o['status'] != 'cancelled' && o['paid_at'] == null);
+    final qty = <String, int>{};
+    for (final o in paid) {
+      for (final i in o['order_items'] as List) { qty[i['name'] as String] = (qty[i['name']] ?? 0) + (i['qty'] as int); }
+    }
+    final top = qty.entries.toList()..sort((a, b) => b.value != a.value ? b.value.compareTo(a.value) : a.key.compareTo(b.key));
+    return {
+      'day': '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}',
+      'paid_count': paid.length, 'revenue': sum(paid),
+      'cash': sum(paid.where((o) => o['payment_method'] == 'cash')), 'card': sum(paid.where((o) => o['payment_method'] == 'card')),
+      'cancelled_count': _orders.where((o) => o['status'] == 'cancelled' && same(o['cancelled_at'] as String?)).length,
+      'open_count': _orders.where((o) => const ['new', 'preparing', 'ready'].contains(o['status'])).length,
+      'unpaid_count': unpaid.length, 'unpaid_total': sum(unpaid),
+      'top_items': [for (final e in top.take(5)) {'name': e.key, 'qty': e.value}],
+    };
+  }
+
   @override
   Future<List<Rec>> items(String t) async => List.of(_items);
   @override

@@ -76,6 +76,18 @@ abstract class Repo {
   Future<String> createTenant(String name, String planCode);
   Future<List<Rec>> items(String tenantId);
   Future<void> addItem(String tenantId, String name, num qty);
+
+  // restaurant/cafe daily flow: menu -> order -> preparation -> cashier -> report
+  Future<List<Rec>> menu(String tenantId);
+  Future<void> saveMenuItem(String tenantId, String? id, String name, num price, bool active);
+  /// Orders still in play (not cancelled, and not both served and paid) with their lines, oldest first.
+  Future<List<Rec>> openOrders(String tenantId);
+  /// [key] makes a retry or double tap return the first order instead of creating a second one.
+  Future<Rec> createOrder(String tenantId, String? table, String? note, List<Map<String, dynamic>> lines, String key);
+  Future<void> setOrderStatus(String orderId, String status);
+  Future<void> payOrder(String orderId, String method);
+  /// [day] null means today in Cairo time (decided by the server, not the device clock).
+  Future<Rec> dailyReport(String tenantId, DateTime? day);
   Future<void> openTicket(String tenantId, String subject, String body);
   Future<List<Rec>> tenantTickets(String tenantId);
   Future<List<Rec>> ticketMessages(String ticketId);
