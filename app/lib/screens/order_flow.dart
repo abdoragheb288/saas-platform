@@ -8,6 +8,8 @@ import 'new_order.dart';
 import 'sales_admin.dart';
 import 'customers.dart';
 import 'offers.dart';
+import '../features.dart';
+import 'credit.dart';
 import 'common.dart';
 import '../theme.dart';
 
@@ -35,22 +37,42 @@ class _OrderFlowState extends State<OrderFlow> {
   final visited = <int>{0};
   // Bumped each time the user returns to the order screen, so menu edits and price changes show up.
   int menuStamp = 0;
+  Set<String> off = {};
+
+  Future<void> _loadFeatures() async {
+    final f = await widget.repo.features(widget.tenantId);
+    if (mounted) setState(() { off = {for (final e in f.entries) if (!e.value) e.key}; menuStamp++; });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFeatures();
+    Features.changed.addListener(_loadFeatures);
+  }
+
+  @override
+  void dispose() {
+    Features.changed.removeListener(_loadFeatures);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final repo = widget.repo, tenantId = widget.tenantId;
-    return Load<List<Rec>>(
+    final hasRecipes = widget.hasRecipes && !off.contains('recipes');
+    return Features(off: off, child: Load<List<Rec>>(
       future: () => repo.openOrders(tenantId),
       live: () => repo.changes(['orders']),
       builder: (c, orders, reload) {
         final newCount = orders.where((o) => o['status'] == 'new').length;
         final unpaidCount = orders.where((o) => o['paid_at'] == null).length;
         final pages = <(String, IconData, Widget Function())>[
-          ('طلب جديد', Icons.add_shopping_cart, () => NewOrderTab(repo: repo, tenantId: tenantId, hasRecipes: widget.hasRecipes, onCreated: reload, menuStamp: menuStamp)),
+          ('طلب جديد', Icons.add_shopping_cart, () => NewOrderTab(repo: repo, tenantId: tenantId, hasRecipes: hasRecipes, onCreated: reload, menuStamp: menuStamp)),
           ('التحضير', Icons.soup_kitchen_outlined, () => PrepTab(repo: repo, orders: orders, onChanged: reload)),
           ('الكاشير', Icons.point_of_sale, () => CashierTab(repo: repo, tenantId: tenantId, orders: orders, onChanged: reload, canAdjust: widget.canManageMenu)),
           ('التقرير', Icons.bar_chart, () => ReportTab(repo: repo, tenantId: tenantId, refreshKey: orders.length)),
-          if (widget.canManageMenu) ('القائمة', Icons.restaurant_menu, () => CatalogAdmin(repo: repo, tenantId: tenantId, hasInventory: widget.hasInventory, hasRecipes: widget.hasRecipes)),
+          if (widget.canManageMenu) ('القائمة', Icons.restaurant_menu, () => CatalogAdmin(repo: repo, tenantId: tenantId, hasInventory: widget.hasInventory, hasRecipes: hasRecipes)),
           ('حسابي', Icons.person_outline, () => widget.account),
         ];
         final badges = {1: newCount, 2: unpaidCount};
@@ -76,7 +98,7 @@ class _OrderFlowState extends State<OrderFlow> {
           ),
         ]);
       },
-    );
+    ));
   }
 }
 
@@ -149,7 +171,7 @@ Color _statusTone(String? s) => switch (s) { 'new' => Ds.info, 'preparing' => Ds
 
 Widget _payChip(Rec o) => o['paid_at'] == null
     ? _chip('لم يُحصَّل', Ds.danger)
-    : _chip(o['payment_method'] == 'card' ? 'اتحصّل بالبطاقة' : 'اتحصّل نقدًا', Ds.success);
+    : _chip(o['payment_method'] == 'card' ? 'اتحصّل بالبطاقة' : o['payment_method'] == 'credit' ? 'اتحصّل بالرصيد' : 'اتحصّل نقدًا', Ds.success);
 
 Widget _orderHeader(Rec o, {Widget? trailing}) => Row(children: [
       Container(constraints: const BoxConstraints(minWidth: 46), height: 46, padding: const EdgeInsets.symmetric(horizontal: 8), alignment: Alignment.center, decoration: BoxDecoration(color: _statusTone(o['status'] as String?).withValues(alpha: .12), borderRadius: BorderRadius.circular(15)), child: Text('#${o['number']}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: _statusTone(o['status'] as String?)))),
@@ -330,8 +352,8 @@ class CashierTab extends StatelessWidget {
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
       _ShiftBar(repo: repo, tenantId: tenantId),
       const Notice('الكاشير بيسجّل التحصيل بس. الفلوس بتتحصّل نقدًا أو على ماكينة البطاقة برّه التطبيق.'),
-      if (unpaid.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [const Text('مستني تحصيل', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)), const SizedBox(width: 8), Expanded(child: Text('${unpaid.length} طلب • ${money(sum)} ج', textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Ds.muted, fontWeight: FontWeight.w600))), IconButton(tooltip: 'العروض وقوائم الأسعار', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => OffersPage(repo: repo, tenantId: tenantId, canEdit: canAdjust))), icon: const Icon(Icons.local_offer_outlined)), IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))])),
-      if (unpaid.isEmpty) Align(alignment: AlignmentDirectional.centerEnd, child: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(tooltip: 'العروض وقوائم الأسعار', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => OffersPage(repo: repo, tenantId: tenantId, canEdit: canAdjust))), icon: const Icon(Icons.local_offer_outlined)), IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))])),
+      if (unpaid.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [const Text('مستني تحصيل', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)), const SizedBox(width: 8), Expanded(child: Text('${unpaid.length} طلب • ${money(sum)} ج', textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Ds.muted, fontWeight: FontWeight.w600))), IconButton(tooltip: 'العروض وقوائم الأسعار', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => OffersPage(repo: repo, tenantId: tenantId, canEdit: canAdjust))), icon: const Icon(Icons.local_offer_outlined)), if (Features.of(context).on('customers')) IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))])),
+      if (unpaid.isEmpty) Align(alignment: AlignmentDirectional.centerEnd, child: Row(mainAxisSize: MainAxisSize.min, children: [if (Features.of(context).on('promotions') || Features.of(context).on('price_lists')) IconButton(tooltip: 'العروض وقوائم الأسعار', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => OffersPage(repo: repo, tenantId: tenantId, canEdit: canAdjust))), icon: const Icon(Icons.local_offer_outlined)), IconButton(tooltip: 'العملاء', visualDensity: VisualDensity.compact, onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CustomersPage(repo: repo, tenantId: tenantId, canAdjustPoints: canAdjust))), icon: const Icon(Icons.people_outline))])),
       if (unpaid.isEmpty) const Padding(padding: EdgeInsets.only(top: 40), child: Empty('مفيش طلبات مستنية تحصيل', icon: Icons.receipt_long_outlined)),
       for (final o in unpaid)
         Reveal(index: unpaid.indexOf(o), child: Container(
@@ -353,6 +375,7 @@ class CashierTab extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(child: OutlinedButton.icon(style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)), onPressed: () => _record(context, o, 'card'), icon: const Icon(Icons.credit_card), label: const Text('بطاقة'))),
             ]),
+            if (Features.of(context).on('credit')) TextButton.icon(onPressed: () async { if (await payWithCredit(context, repo, tenantId, o) && context.mounted) { onChanged(); showSuccessCheck(context, label: 'تم التحصيل'); } }, icon: const Icon(Icons.account_balance_wallet_outlined, size: 18), label: const Text('الدفع بالرصيد')),
           ]),
         )),
     ]);
@@ -496,6 +519,7 @@ class _ReportTabState extends State<ReportTab> {
                 ]),
               )),
               if (flow != null) MoneyFlowCard(v: flow!),
+              if (Features.of(context).on('credit')) CreditBlock(repo: widget.repo, tenantId: widget.tenantId),
               if (r.containsKey('costed_count')) Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Row(children: [

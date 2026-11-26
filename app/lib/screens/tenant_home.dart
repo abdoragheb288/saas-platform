@@ -3,6 +3,7 @@ import '../data/repo.dart';
 import 'common.dart';
 import '../theme.dart';
 import 'order_flow.dart';
+import 'features_page.dart';
 import 'ticket_thread.dart';
 
 const _moduleNames = {'cashier': 'الكاشير', 'inventory': 'المخزون', 'recipes': 'الوصفات', 'purchasing': 'المشتريات', 'stocktake': 'الجرد', 'payroll': 'الرواتب', 'central_warehouse': 'المخزن المركزي'};
@@ -72,6 +73,14 @@ class TenantHome extends StatelessWidget {
               const SizedBox(height: 24),
               if (t['status'] == 'active' && !(hasCashier && hasInventory)) ItemsCard(repo: repo, tenantId: t['id']),
               const SizedBox(height: 16),
+              if (t['status'] == 'active' && list.first['role'] == 'owner')
+                Padding(padding: const EdgeInsets.only(bottom: 16), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.tune_rounded), title: const Text('المميزات', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('اقفل أو افتح ميزات حسب نشاطك', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => FeaturesPage(repo: repo, tenantId: t['id'] as String))),
+                )),
               if (t['status'] == 'active') TicketsCard(repo: repo, tenantId: t['id']),
             ]);
             if (t['status'] != 'active' || !hasCashier) return account;
@@ -110,7 +119,7 @@ class _CreateState extends State<_Create> {
         const SizedBox(height: 6),
         Wrap(spacing: 6, runSpacing: 6, children: [for (final e in _types.entries) ChoiceChip(label: Text(e.value), selected: type == e.key, labelStyle: TextStyle(fontWeight: FontWeight.w600, color: type == e.key ? Colors.white : Ds.ink), onSelected: (_) => setState(() => type = e.key))]),
         const SizedBox(height: 12),
-        FilledButton(onPressed: () { if (name.text.trim().isEmpty) return; guarded(context, () => widget.repo.createTenant(name.text.trim(), 'basic', businessType: type), widget.onDone); }, child: const Text('إنشاء')),
+        FilledButton(onPressed: () { if (name.text.trim().isEmpty) return; guarded(context, () async { final id = await widget.repo.createTenant(name.text.trim(), 'basic', businessType: type); await widget.repo.applyPreset(id); }, widget.onDone); }, child: const Text('إنشاء')),
       ])))));
 }
 

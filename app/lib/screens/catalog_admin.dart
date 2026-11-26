@@ -6,6 +6,7 @@ import '../logic/costing.dart';
 import 'common.dart';
 import 'purchases.dart';
 import '../theme.dart';
+import '../features.dart';
 
 /// Owner / manager screen: products grouped by category, categories, raw materials and stock.
 /// Raw materials and recipes need the inventory module; without it only products and categories show.
@@ -371,7 +372,7 @@ class _ProductEditorState extends State<_ProductEditor> {
       appBar: AppBar(
         title: Text(widget.item == null ? 'منتج جديد' : 'تعديل المنتج'),
         actions: [
-          TextButton.icon(
+          if (Features.of(context).on('variants')) TextButton.icon(
             onPressed: _editVariants,
             icon: const Icon(Icons.straighten_outlined, size: 20),
             label: Text(vlines.isEmpty ? 'الأحجام' : 'الأحجام (${vlines.length})'),
@@ -384,12 +385,12 @@ class _ProductEditorState extends State<_ProductEditor> {
         const SizedBox(height: 12),
         TextField(controller: price, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'السعر (جنيه)', border: OutlineInputBorder())),
         const SizedBox(height: 12),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (Features.of(context).on('barcodes')) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: TextField(controller: barcode, maxLength: 40, decoration: const InputDecoration(labelText: 'الباركود (اختياري)', border: OutlineInputBorder(), counterText: ''))),
           const SizedBox(width: 10),
           Expanded(child: TextField(controller: brand, maxLength: 60, decoration: const InputDecoration(labelText: 'الماركة (اختياري)', border: OutlineInputBorder(), counterText: ''))),
         ]),
-        const SizedBox(height: 12),
+        if (Features.of(context).on('barcodes')) const SizedBox(height: 12),
         DropdownButtonFormField<String?>(
           initialValue: category,
           decoration: const InputDecoration(labelText: 'التصنيف', border: OutlineInputBorder()),

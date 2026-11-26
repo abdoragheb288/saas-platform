@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import '../logic/cart.dart';
 import '../theme.dart';
+import '../features.dart';
+import 'credit.dart';
 import 'common.dart';
 
 /// Customers of the business: search, add, edit, see orders / spent / points. Owner or manager can adjust points.
@@ -13,7 +15,7 @@ class CustomersPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('العملاء')),
+        appBar: AppBar(title: const Text('العملاء'), actions: [if (Features.of(context).on('credit')) IconButton(tooltip: 'كارت هدية جديد', icon: const Icon(Icons.card_giftcard_outlined), onPressed: () => topUpCredit(context, repo, tenantId))]),
         body: Load<List<Rec>>(
           future: () => repo.customers(tenantId),
           builder: (c, list, reload) => _List(repo: repo, tenantId: tenantId, list: list, reload: reload, canAdjustPoints: canAdjustPoints),
@@ -107,6 +109,13 @@ class _ListState extends State<_List> {
             Expanded(child: _stat('النقاط', '${sum['points']}')),
           ]),
           if (cust['note'] != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text('${cust['note']}', style: const TextStyle(color: Ds.muted))),
+          if (Features.of(c).on('credit')) FutureBuilder<Rec>(
+            future: widget.repo.creditBalance(widget.tenantId, cust['id'] as String, null),
+            builder: (_, snap) => Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
+              Expanded(child: Text(snap.hasData ? 'الرصيد ${money(snap.data!['balance'] as num)} ج' : 'الرصيد ...', style: const TextStyle(fontWeight: FontWeight.w700))),
+              TextButton.icon(onPressed: () async { if (await topUpCredit(c, widget.repo, widget.tenantId, customerId: cust['id'] as String, customerName: '${cust['name']}')) set(() {}); }, icon: const Icon(Icons.add_card_outlined, size: 18), label: const Text('شحن رصيد')),
+            ])),
+          ),
           const SizedBox(height: 14),
           Row(children: [
             Expanded(child: OutlinedButton.icon(onPressed: () { Navigator.pop(ctx); _edit(c, cust); }, icon: const Icon(Icons.edit_outlined), label: const Text('تعديل'))),

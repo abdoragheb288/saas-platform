@@ -5,6 +5,7 @@ import '../logic/cart.dart';
 import '../logic/catalog.dart';
 import 'common.dart';
 import '../theme.dart';
+import '../features.dart';
 
 /// Taking an order: search, category chips, products grouped by category, and a cart that opens as a sheet.
 /// The server owns prices, numbering and stock; this screen only builds the lines.
@@ -54,6 +55,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
 
   Future<_MenuData> _load() async {
     final r = widget.repo, t = widget.tenantId;
+    final variantsOn = Features.of(context).on('variants');
     final menu = await r.menu(t);
     final cats = await r.categories(t);
     var recipes = <Rec>[];
@@ -66,7 +68,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
       } catch (_) {}
     }
     var variants = <Rec>[];
-    try { variants = await r.variants(t); } catch (_) {}
+    if (variantsOn) { try { variants = await r.variants(t); } catch (_) {} }
     return _MenuData(menu, cats, recipes, mats, variants);
   }
 
