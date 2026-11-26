@@ -32,3 +32,12 @@ Then the owner signs up with that email, confirms it, and signs in. The app clai
 
 ## Staff invitation email (untested)
 `supabase/functions/invite-staff` is a draft Edge Function: it calls `owner_invite_staff` as the caller (so only the owner passes, and the audit log records the actor), then sends the invitation email. It has not been run against a real Supabase project. Until deployed, an invite only stores the email; the person becomes staff when they sign up with that same email.
+
+## Daily flow (restaurant / cafe) - migration 0009
+Order -> preparation -> hand-over, plus cashier and a daily report. Needs the tenant module `cashier`.
+- Fulfilment (new, preparing, ready, served, cancelled) and payment are separate: an order can be paid first or after serving.
+- Payment only RECORDS money collected outside the app (cash drawer, card terminal). Nothing is charged by the app.
+- A paid order cannot be cancelled. Refunds are not supported.
+- Prices and totals are computed on the server; each order line keeps the price at order time.
+- `create_order` takes a client key so a retry or double tap returns the first order.
+- Report day boundaries are Cairo time, decided by the server.
