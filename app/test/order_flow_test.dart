@@ -233,10 +233,50 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('استلام'));
     await t.pumpAndSettle();
-    await t.enterText(find.widgetWithText(TextField, 'الكمية المستلمة'), '2000');
+    await t.enterText(find.widgetWithText(TextField, 'الكمية'), '2'); // kg is the default unit for grams
+    await t.enterText(find.widgetWithText(TextField, 'إجمالي السعر'), '1500');
+    await t.pump();
+    expect(find.textContaining('750'), findsWidgets); // 750 per kg shown live
     await t.tap(find.text('تسجيل الاستلام'));
-    await t.pumpAndSettle();
+    await t.pumpAndSettle(const Duration(seconds: 3));
     expect((await repo.materials('t1')).firstWhere((m) => m['id'] == 'r1')['stock'], 2300);
+    final c = (await repo.materialCosts('t1')).firstWhere((x) => x['raw_material_id'] == 'r1')['avg_cost'] as num;
+    expect(c, closeTo((300 * 0.6 + 1500) / 2300, 1e-9)); // moving average over the old stock
+  });
+
+  test('purchase: several lines, retry with the same key is a no-op, bad lines are refused', () async {
+    final repo = DemoRepo();
+    final lines = [
+      {'raw_material_id': 'r1', 'qty': 1000, 'line_total': 900},
+      {'raw_material_id': 'r2', 'qty': 5000, 'line_total': 150},
+    ];
+    final a = await repo.receivePurchase('t1', 'مورد', null, lines, 'k1');
+    final b = await repo.receivePurchase('t1', 'مورد', null, lines, 'k1');
+    expect(b['repeat'], true);
+    expect(a['total'], 1050);
+    final mats = await repo.materials('t1');
+    expect(mats.firstWhere((m) => m['id'] == 'r1')['stock'], 3000);
+    expect(mats.firstWhere((m) => m['id'] == 'r2')['stock'], 15000);
+    expect((await repo.purchases('t1')).length, 1);
+    await expectLater(repo.receivePurchase('t1', null, null, [{'raw_material_id': 'r1', 'qty': 0, 'line_total': 5}], 'k2'), throwsA(isA<String>()));
+    await expectLater(repo.receivePurchase('t1', null, null, [], 'k3'), throwsA(isA<String>()));
+  });
+
+  test('report profit counts only fully costed orders', () async {
+    final repo = DemoRepo();
+    Future<void> sell(String itemId) async {
+      final o = await repo.createOrder('t1', null, null, [{'menu_item_id': itemId, 'qty': 1}], 'key-$itemId');
+      await repo.setOrderStatus(o['id'] as String, 'preparing');
+      await repo.setOrderStatus(o['id'] as String, 'ready');
+      await repo.payOrder(o['id'] as String, 'cash');
+    }
+    await sell('m1'); // latte: costed (18g coffee + 200ml milk)
+    await repo.setMaterialCost('r3', null);
+    await sell('m2'); // croissant: flour has no cost now
+    final r = await repo.dailyReport('t1', null);
+    expect(r['costed_count'], 1);
+    expect(r['uncosted_count'], 1);
+    expect(r['cost'] as num, closeTo(18 * 0.6 + 200 * 0.04, 1e-9));
   });
 
   testWidgets('order screen: category chip filters the products', (t) async {
