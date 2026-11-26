@@ -359,5 +359,144 @@ await denied('helper guard is not callable by users', as(emp, q=>q(`select requi
 const au9 = (await admin.query(`select actor_email, table_name, action from audit_log where table_name in ('orders','menu_items') order by id`)).rows;
 assert(au9.some(x=>x.table_name==='orders' && x.actor_email==='emp@x')); assert(au9.some(x=>x.table_name==='menu_items' && x.actor_email==='a@x')); ok('orders and menu changes are audited with the actor ('+au9.length+' rows)');
 
+// ---- catalogue, raw materials, recipes, stock (0010)
+const cnt = async (sql, p) => (await admin.query(sql, p)).rows[0].c;
+const catA = (await as(ca, q=>q(`insert into menu_categories(tenant_id,name,sort_order) values($1,'Hot drinks',1),($1,'Pastry',2) returning id,name`, [ta]))).rows;
+const hot = catA.find(r=>r.name==='Hot drinks').id, pastry = catA.find(r=>r.name==='Pastry').id;
+const catB = (await as(cb, q=>q(`insert into menu_categories(tenant_id,name) values($1,'Drinks') returning id`, [tb]))).rows[0].id;
+await denied('plain staff cannot add a category', as(emp, q=>q(`insert into menu_categories(tenant_id,name) values($1,'X')`, [ta])));
+await denied('duplicate category name rejected', as(ca, q=>q(`insert into menu_categories(tenant_id,name) values($1,'Pastry')`, [ta])));
+await denied('empty category name rejected', as(ca, q=>q(`insert into menu_categories(tenant_id,name) values($1,'  ')`, [ta])));
+await denied('category in another business rejected', as(ca, q=>q(`insert into menu_categories(tenant_id,name) values($1,'Hack')`, [tb])));
+assert.equal((await as(emp, q=>q('select * from menu_categories'))).rowCount, 2);
+assert.equal((await as(rando, q=>q('select * from menu_categories'))).rowCount, 0);
+await as(ca, q=>q(`update menu_items set category_id=$1 where id=$2`, [hot, latte]));
+await as(ca, q=>q(`update menu_items set category_id=$1 where id=$2`, [pastry, crois]));
+await denied('product cannot join a category of another business', as(ca, q=>q(`update menu_items set category_id=$1 where id=$2`, [catB, latte])));
+ok('categories: admin-only writes, isolated, products only join their own tenant categories');
+// raw materials
+const mats = (await as(ca, q=>q(`insert into raw_materials(tenant_id,name,unit,min_stock) values($1,'Coffee beans','g',500),($1,'Milk','ml',2000),($1,'Flour','g',0) returning id,name`, [ta]))).rows;
+const beans = mats.find(r=>r.name==='Coffee beans').id, milk = mats.find(r=>r.name==='Milk').id, flour = mats.find(r=>r.name==='Flour').id;
+const matB = (await as(cb, q=>q(`insert into raw_materials(tenant_id,name,unit) values($1,'Sugar','g') returning id`, [tb]))).rows[0].id;
+assert.equal(Number((await admin.query(`select stock from raw_materials where id=$1`, [beans])).rows[0].stock), 0);
+await denied('stock cannot be set directly on insert', as(ca, q=>q(`insert into raw_materials(tenant_id,name,unit,stock) values($1,'Cheat','g',999)`, [ta])));
+await denied('stock cannot be edited directly', as(ca, q=>q(`update raw_materials set stock=999 where id=$1`, [beans])));
+await denied('unit cannot be changed directly', as(ca, q=>q(`update raw_materials set unit='ml' where id=$1`, [beans])));
+await denied('bad unit rejected', as(ca, q=>q(`insert into raw_materials(tenant_id,name,unit) values($1,'Bad','kg')`, [ta])));
+await denied('duplicate material name rejected', as(ca, q=>q(`insert into raw_materials(tenant_id,name,unit) values($1,'Milk','ml')`, [ta])));
+await denied('plain staff cannot add a material', as(emp, q=>q(`insert into raw_materials(tenant_id,name,unit) values($1,'X','g')`, [ta])));
+await denied('plain staff cannot receive stock', as(emp, q=>q(`select adjust_stock($1,100,'purchase')`, [beans])));
+await denied('other business cannot touch my material', as(cb, q=>q(`select adjust_stock($1,100,'purchase')`, [beans])));
+assert.equal((await as(emp, q=>q('select * from raw_materials'))).rowCount, 3);
+assert.equal((await as(cb, q=>q('select * from raw_materials'))).rowCount, 1);
+assert.equal((await as(rando, q=>q('select * from raw_materials'))).rowCount, 0);
+assert.equal(Number((await as(ca, q=>q(`select adjust_stock($1,2000,'purchase','first delivery') s`, [beans]))).rows[0].s), 2000);
+await as(ca, q=>q(`select adjust_stock($1,10000,'initial')`, [milk]));
+await denied('purchase must be positive', as(ca, q=>q(`select adjust_stock($1,-5,'purchase')`, [beans])));
+await denied('zero quantity rejected', as(ca, q=>q(`select adjust_stock($1,0,'adjust')`, [beans])));
+await denied('sale reason not allowed by hand', as(ca, q=>q(`select adjust_stock($1,5,'sale')`, [beans])));
+ok('raw materials: admin-only, stock moves only through adjust_stock, isolated');
+// recipes: a separate module. The basic plan has inventory but NOT recipes, so recipe edits are refused until the module is on
+await denied('basic plan (no recipes module) cannot edit recipes', as(ca, q=>q(`select set_recipe($1,$2::jsonb)`, [latte, JSON.stringify([{raw_material_id: beans, qty: 18}])])));
+await as(ca, q=>q(`select adjust_stock($1,1,'purchase')`, [flour])); // stock itself works with inventory only
+await admin.query(`update tenant_modules set enabled=true where tenant_id=$1 and module_code='recipes'`, [ta]).then(r => r.rowCount || admin.query(`insert into tenant_modules(tenant_id,module_code) values($1,'recipes')`, [ta]));
+await as(ca, q=>q(`select set_recipe($1,$2::jsonb)`, [latte, JSON.stringify([{raw_material_id: beans, qty: 18}, {raw_material_id: milk, qty: 200}])]));
+await as(ca, q=>q(`select set_recipe($1,$2::jsonb)`, [crois, JSON.stringify([{raw_material_id: flour, qty: 80}])]));
+assert.equal((await as(emp, q=>q('select * from recipe_items'))).rowCount, 3);
+await denied('plain staff cannot edit recipes', as(emp, q=>q(`select set_recipe($1,'[]'::jsonb)`, [latte])));
+await denied('recipe with a material of another business', as(ca, q=>q(`select set_recipe($1,$2::jsonb)`, [latte, JSON.stringify([{raw_material_id: matB, qty: 1}])])));
+await denied('recipe for a product of another business', as(cb, q=>q(`select set_recipe($1,'[]'::jsonb)`, [latte])));
+await denied('duplicate ingredient rejected', as(ca, q=>q(`select set_recipe($1,$2::jsonb)`, [latte, JSON.stringify([{raw_material_id: beans, qty: 1}, {raw_material_id: beans, qty: 2}])])));
+await denied('zero ingredient quantity rejected', as(ca, q=>q(`select set_recipe($1,$2::jsonb)`, [latte, JSON.stringify([{raw_material_id: beans, qty: 0}])])));
+await denied('non-array recipe rejected', as(ca, q=>q(`select set_recipe($1,'{}'::jsonb)`, [latte])));
+await denied('direct recipe write denied', as(ca, q=>q(`insert into recipe_items(menu_item_id,raw_material_id,tenant_id,qty) values($1,$2,$3,1)`, [latte, flour, ta])));
+assert.equal(await cnt(`select count(*)::int c from recipe_items where menu_item_id=$1`, [latte]), 2); ok('failed recipe edits leave the recipe unchanged');
+await denied('a used material cannot be deleted', admin.query(`delete from raw_materials where id=$1`, [beans]));
+// stock rule: deduct when preparation starts; block when short; cancel never returns stock
+const sBefore = async id => Number((await admin.query(`select stock from raw_materials where id=$1`, [id])).rows[0].stock);
+const movCount = async () => Number((await admin.query(`select count(*)::int c from stock_movements where reason='sale'`)).rows[0].c);
+const prep = id => as(emp, q=>q(`select set_order_status($1,'preparing')`, [id]));
+const ob = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [ta, lines(2, 1)]))).rows[0].r;
+assert.equal(await sBefore(beans), 2000); assert.equal(await sBefore(milk), 10000); assert.equal(await sBefore(flour), 1);
+ok('creating an order does not touch stock');
+const m0 = await movCount();
+await denied('start preparing is refused when a raw material is short', prep(ob.id));
+assert.equal((await admin.query(`select status from orders where id=$1`, [ob.id])).rows[0].status, 'new');
+assert.equal(await sBefore(beans), 2000); assert.equal(await sBefore(flour), 1); assert.equal(await movCount(), m0);
+ok('a refused start leaves the order new and stock and ledger untouched (nothing partial)');
+await as(ca, q=>q(`select adjust_stock($1,200,'purchase')`, [flour]));
+await prep(ob.id);
+assert.equal(await sBefore(beans), 2000 - 36); assert.equal(await sBefore(milk), 10000 - 400); assert.equal(await sBefore(flour), 201 - 80);
+ok('starting preparation deducts recipe x quantity (2 lattes = 36 g beans, 400 ml milk)');
+const b1 = await sBefore(beans);
+await as(emp, q=>q(`select set_order_status($1,'preparing')`, [ob.id])); // repeat: no-op
+assert.equal(await sBefore(beans), b1); ok('repeating the start does not deduct twice');
+const again = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb,$3::uuid) r`, ['' + ta, lines(1, 0 + 1), '33333333-3333-4333-8333-333333333333']))).rows[0].r;
+const again2 = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb,$3::uuid) r`, [ta, lines(1, 0 + 1), '33333333-3333-4333-8333-333333333333']))).rows[0].r;
+assert.equal(again.id, again2.id); ok('retrying with the same key returns the same order');
+await as(emp, q=>q(`select set_order_status($1,'cancelled')`, [again.id]));
+assert.equal(await sBefore(beans), b1); assert.equal(await movCount(), m0 + 3);
+ok('cancelling before preparation leaves stock as it was (nothing was consumed)');
+await as(emp, q=>q(`select set_order_status($1,'cancelled')`, [ob.id]));
+assert.equal(await sBefore(beans), b1); assert.equal(await sBefore(milk), 10000 - 400);
+ok('cancelling after preparation started does NOT return materials');
+const paidO = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [ta, lines(1, 0 + 1)]))).rows[0].r;
+await as(emp, q=>q(`select pay_order($1,'cash')`, [paidO.id]));
+const b2 = await sBefore(beans);
+await denied('paid order cannot be cancelled', as(emp, q=>q(`select set_order_status($1,'cancelled')`, [paidO.id])));
+assert.equal(await sBefore(beans), b2); ok('a refused cancel leaves stock alone');
+// recipe edits do not rewrite past stock
+await as(ca, q=>q(`select set_recipe($1,$2::jsonb)`, [latte, JSON.stringify([{raw_material_id: beans, qty: 25}])]));
+const ob2 = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [ta, lines(1, 0 + 1)]))).rows[0].r;
+await prep(ob2.id);
+assert.equal(await sBefore(beans), b2 - 25); ok('a recipe change applies to orders started after it, not to past deductions');
+await as(emp, q=>q(`select set_order_status($1,'cancelled')`, [ob2.id]));
+// ledger adds up
+for (const id of [beans, milk, flour]) assert.equal(await sBefore(id), Number((await admin.query(`select coalesce(sum(delta),0) s from stock_movements where raw_material_id=$1`, [id])).rows[0].s));
+ok('every material stock equals the sum of its movements');
+assert.equal((await as(emp, q=>q('select * from stock_movements'))).rowCount > 0, true);
+assert.equal((await as(cb, q=>q('select * from stock_movements where tenant_id=$1', [ta]))).rowCount, 0);
+await denied('movements cannot be written directly', as(ca, q=>q(`insert into stock_movements(tenant_id,raw_material_id,delta,reason) values($1,$2,1,'adjust')`, [ta, beans])));
+// a tenant without the inventory module keeps ordering but does not touch stock or recipes
+await admin.query(`update tenant_modules set enabled=false where tenant_id=$1 and module_code='inventory'`, [ta]);
+const b3 = await sBefore(beans);
+const oNoInv = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [ta, lines(1, 0 + 1)]))).rows[0].r;
+assert.equal(await sBefore(beans), b3);
+await denied('no inventory module: no stock receipt', as(ca, q=>q(`select adjust_stock($1,5,'purchase')`, [beans])));
+await denied('no inventory module: no recipe edit', as(ca, q=>q(`select set_recipe($1,'[]'::jsonb)`, [latte])));
+await as(emp, q=>q(`select set_order_status($1,'cancelled')`, [oNoInv.id]));
+assert.equal(await sBefore(beans), b3); // nothing was deducted, nothing is returned
+await admin.query(`update tenant_modules set enabled=true where tenant_id=$1 and module_code='inventory'`, [ta]);
+ok('without the inventory module orders work and stock is untouched');
+// recipes module off but inventory on: orders work, no deduction
+await admin.query(`update tenant_modules set enabled=false where tenant_id=$1 and module_code='recipes'`, [ta]);
+const b4 = await sBefore(beans);
+const oNoRec = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [ta, lines(1, 0 + 1)]))).rows[0].r;
+assert.equal(await sBefore(beans), b4);
+await denied('recipes module off: no recipe edit', as(ca, q=>q(`select set_recipe($1,'[]'::jsonb)`, [latte])));
+await prep(oNoRec.id); assert.equal(await sBefore(beans), b4);
+await as(emp, q=>q(`select set_order_status($1,'cancelled')`, [oNoRec.id]));
+await admin.query(`update tenant_modules set enabled=true where tenant_id=$1 and module_code='recipes'`, [ta]);
+ok('without the recipes module orders and preparation work and nothing is deducted');
+await denied('anon cannot call stock functions', (async()=>{await admin.query('begin'); try{ await admin.query('set local role anon'); await admin.query(`select adjust_stock($1,1,'purchase')`, [beans]); } finally { await admin.query('rollback'); }})());
+await denied('helpers are not callable by users', as(ca, q=>q(`select require_inventory_admin($1)`, [ta])));
+// deleting a category keeps its products
+await as(ca, q=>q(`delete from menu_categories where id=$1`, [pastry]));
+assert.equal((await admin.query(`select category_id from menu_items where id=$1`, [crois])).rows[0].category_id, null); ok('deleting a category keeps its products (uncategorised)');
+// concurrency: two simultaneous preparation starts and a stock receipt never lose an update
+await as(ca, q=>q(`select adjust_stock($1,1000,'purchase')`, [beans]));
+const lat = JSON.stringify([{menu_item_id: latte, qty: 1}]);
+const q1 = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [ta, lat]))).rows[0].r;
+const q2 = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [ta, lat]))).rows[0].r;
+const bb = await sBefore(beans);
+const cc1 = pg.getPgClient(), cc2 = pg.getPgClient(); await cc1.connect(); await cc2.connect();
+const asOn2 = async (c, uid, sql, params) => { await c.query('begin'); try { await c.query('set local role authenticated'); await c.query(`select set_config('request.uid',$1,true)`, [uid]); const r = await c.query(sql, params); await c.query('commit'); return r; } catch (e) { await c.query('rollback'); throw e; } };
+await Promise.all([asOn2(cc1, emp, `select set_order_status($1,'preparing')`, [q1.id]), asOn2(cc2, emp, `select set_order_status($1,'preparing')`, [q2.id]), asOn2(cc1, ca, `select adjust_stock($1,100,'purchase')`, [beans])]);
+assert.equal(await sBefore(beans), bb - 25 - 25 + 100);
+await cc1.end(); await cc2.end();
+ok('simultaneous preparation starts and a stock receipt all land (no lost update)');
+const au10 = (await admin.query(`select table_name, action from audit_log where table_name in ('menu_categories','raw_materials','recipe_items')`)).rows;
+assert(au10.some(x=>x.table_name==='raw_materials')); assert(au10.some(x=>x.table_name==='recipe_items' && x.action==='recipe_set')); ok('catalogue, materials and recipe changes are audited');
+
 console.log(`\n${n} test groups passed`);
 await admin.end(); await pg.stop();
