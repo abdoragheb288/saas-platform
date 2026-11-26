@@ -1,0 +1,33 @@
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Per-tenant feature switches (tenant_features). A code with no row is ON, so older tenants see everything.
+/// Switching a feature off only hides its screens: no data is deleted.
+class Features extends InheritedWidget {
+  const Features({super.key, required this.off, required super.child});
+  /// Codes the owner (or the business-type preset) switched off.
+  final Set<String> off;
+
+  /// Bumped when the owner changes a switch, so open screens reload.
+  static final ValueNotifier<int> changed = ValueNotifier(0);
+
+  bool on(String code) => !off.contains(code);
+
+  static const _none = <String>{};
+  static Features of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<Features>() ?? const Features(off: _none, child: SizedBox());
+
+  @override
+  bool updateShouldNotify(Features old) => !setEquals(old.off, off);
+}
+
+/// Features that have a switch in the settings page, in display order: (code, Arabic name, one line of help).
+const featureCatalog = <(String, String, String)>[
+  ('recipes', 'الوصفات', 'مكوّنات كل منتج وخصم المخزون تلقائيًا'),
+  ('variants', 'المقاسات والأحجام', 'أحجام ونكهات بسعر لكل واحد'),
+  ('barcodes', 'الباركود والماركة', 'حقول الباركود والماركة في المنتج'),
+  ('customers', 'العملاء', 'سجل العملاء وربط الطلبات بيهم'),
+  ('loyalty', 'نقاط الولاء', 'نقاط للعميل مع كل طلب'),
+  ('promotions', 'العروض', 'خصومات جاهزة تتطبّق على الطلب'),
+  ('price_lists', 'قوائم الأسعار', 'أسعار مختلفة حسب نوع العميل أو الفرع'),
+  ('credit', 'الرصيد وكروت الهدايا', 'شحن رصيد للعميل والدفع بيه'),
+];
