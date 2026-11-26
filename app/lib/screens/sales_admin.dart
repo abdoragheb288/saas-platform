@@ -3,6 +3,9 @@ import '../data/repo.dart';
 import '../logic/cart.dart';
 import '../theme.dart';
 import 'common.dart';
+import '../features.dart';
+import 'pin.dart';
+import 'retail_pack.dart';
 
 /// Money in and out for the day, from payments and refunds.
 class MoneyFlowCard extends StatelessWidget {
@@ -68,9 +71,11 @@ Future<void> showSalesSettings(BuildContext c, Repo repo, String tenantId) async
 
 /// Refund a paid order (owner / manager). Restock puts the sold stock back and needs a full refund.
 class RefundPage extends StatefulWidget {
-  const RefundPage({super.key, required this.repo, required this.tenantId});
+  const RefundPage({super.key, required this.repo, required this.tenantId, this.viaApproval = false});
   final Repo repo;
   final String tenantId;
+  /// Cashier path: each refund needs a manager's PIN.
+  final bool viaApproval;
   @override
   State<RefundPage> createState() => _RefundPageState();
 }
@@ -113,8 +118,24 @@ class _RefundPageState extends State<RefundPage> {
     );
     final a = num.tryParse(amt.text.trim());
     if (ok == true && a != null && mounted) {
-      await guarded(context, () => widget.repo.refundOrder(o['id'] as String, a, method, reason, restock), () { _reload(); if (mounted) showSuccessCheck(context, label: 'تم المرتجع'); });
+      await guarded(context, () async {
+        if (widget.viaApproval) {
+          final ap = await askApproval(context, widget.repo, widget.tenantId, o['id'] as String, 'refund');
+          if (ap == null) throw 'اتلغى المرتجع';
+          await widget.repo.refundOrderApproved(o['id'] as String, a, method, reason, restock, ap);
+        } else {
+          await widget.repo.refundOrder(o['id'] as String, a, method, reason, restock);
+        }
+      }, () { _reload(); if (mounted) showSuccessCheck(context, label: 'تم المرتجع'); });
     }
+  }
+
+  Future<void> _exchange(Rec o) async {
+    final lines = await widget.repo.orderLines(o['id'] as String);
+    final menu = await widget.repo.menu(widget.tenantId);
+    if (!mounted) return;
+    final ok = await showModalBottomSheet<bool>(isScrollControlled: true, context: context, builder: (_) => ExchangeSheet(repo: widget.repo, tenantId: widget.tenantId, order: o, lines: lines, menu: menu));
+    if (ok == true) { _reload(); if (mounted) showSuccessCheck(context, label: 'تم التبديل'); }
   }
 
   @override
@@ -138,6 +159,7 @@ class _RefundPageState extends State<RefundPage> {
                       Text('طلب رقم ${o['number']}', style: const TextStyle(fontWeight: FontWeight.w700)),
                       Text('${money(o['due'] as num)} ج${((o['refunded_total'] as num?) ?? 0) > 0 ? ' • اترجّع ${money(o['refunded_total'] as num)} ج' : ''}', style: const TextStyle(color: Ds.muted, fontSize: 12.5)),
                     ])),
+                    if (Features.of(context).on('exchanges')) ...[IconButton(tooltip: 'تبديل', onPressed: () => _exchange(o), icon: const Icon(Icons.swap_horiz)), const SizedBox(width: 4)],
                     OutlinedButton(onPressed: ((o['refunded_total'] as num?) ?? 0) >= (o['due'] as num) ? null : () => _refund(o), child: const Text('مرتجع')),
                   ]),
                 ),

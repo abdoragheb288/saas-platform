@@ -7,6 +7,10 @@ import '../features.dart';
 import 'expenses.dart';
 import 'modifiers.dart';
 import 'tips.dart';
+import 'retail_pack.dart';
+import 'stock_branch.dart';
+import 'sales_admin.dart';
+import 'pin.dart';
 import 'features_page.dart';
 import 'ticket_thread.dart';
 
@@ -100,6 +104,54 @@ class TenantHome extends StatelessWidget {
                   subtitle: const Text('إضافات بسعر تتحط على الصنف وقت الطلب', style: TextStyle(fontSize: 12)),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => ModifiersPage(repo: repo, tenantId: t['id'] as String))),
+                )),
+              if (t['status'] == 'active' && Features.of(c).on('pin'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.pin_outlined), title: const Text('رقمي السري', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: Text(list.first['role'] == 'staff' ? 'بيستخدمه المدير للموافقة على خصم كبير أو مرتجع' : 'بتوافق بيه على خصم كبير أو مرتجع من الكاشير', style: const TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => showSetPin(c, repo, t['id'] as String),
+                )),
+              if (t['status'] == 'active' && list.first['role'] == 'staff' && Features.of(c).on('pin'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.assignment_return_outlined), title: const Text('مرتجع بموافقة مدير', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('المدير يدخل رقمه السري لكل مرتجع', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => RefundPage(repo: repo, tenantId: t['id'] as String, viaApproval: true))),
+                )),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('offline'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.cloud_off_outlined), title: const Text('مخزون ناقص من أوفلاين', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('طلبات اتقبلت بدون نت والمخزون نزل تحت الصفر', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => ShortfallsPage(repo: repo, tenantId: t['id'] as String))),
+                )),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('bundles'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.layers_outlined), title: const Text('الباقات والكومبو', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('صنف بسعر واحد من أكتر من صنف', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => BundlesPage(repo: repo, tenantId: t['id'] as String))),
+                )),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('transfers'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.swap_horiz), title: const Text('تحويل بين الفروع', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('انقل كمية من خامة لفرع تاني', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => TransfersPage(repo: repo, tenantId: t['id'] as String))),
+                )),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('batches'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.event_available_outlined), title: const Text('الدفعات والصلاحية', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('وارد بتاريخ انتهاء وتنبيه بالمنتهي', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => BatchesPage(repo: repo, tenantId: t['id'] as String))),
                 )),
               if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('tips'))
                 Padding(padding: const EdgeInsets.only(bottom: 16), child: ListTile(

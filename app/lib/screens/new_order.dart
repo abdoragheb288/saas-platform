@@ -6,12 +6,17 @@ import '../logic/catalog.dart';
 import 'common.dart';
 import '../theme.dart';
 import '../features.dart';
+import '../data/offline_store.dart';
+import '../logic/offline_queue.dart';
+import 'offline_banner.dart';
 
 /// Taking an order: search, category chips, products grouped by category, and a cart that opens as a sheet.
 /// The server owns prices, numbering and stock; this screen only builds the lines.
 class NewOrderTab extends StatefulWidget {
-  const NewOrderTab({super.key, required this.repo, required this.tenantId, required this.hasRecipes, required this.onCreated, required this.menuStamp});
+  const NewOrderTab({super.key, required this.repo, required this.tenantId, required this.hasRecipes, required this.onCreated, required this.menuStamp, this.queue});
   final Repo repo;
+  /// Offline queue (defaults to this device's). Tests pass their own.
+  final OfflineQueue? queue;
   final String tenantId;
   final bool hasRecipes;
   /// Refreshes the kitchen and cashier lists right away (realtime also does it, but must not be the only path).
@@ -58,6 +63,7 @@ class _MenuData {
 }
 
 class _NewOrderTabState extends State<NewOrderTab> {
+  late final OfflineQueue queue = widget.queue ?? OfflineQueue(OfflineStore.device());
   final cart = Cart();
   final table = TextEditingController();
   final note = TextEditingController();
@@ -142,6 +148,13 @@ class _NewOrderTabState extends State<NewOrderTab> {
       return true;
     } catch (e) {
       if (!mounted) return false;
+      if (e == kNetworkDown && Features.of(context).on('offline') && attemptKey != null) {
+        // network is down: keep the order on this device with its key, it is sent when the connection is back
+        queue.add(widget.tenantId, attemptKey!, table.text, note.text, cart.toLines());
+        setState(() { cart.clear(); table.clear(); note.clear(); attemptKey = null; });
+        toast(context, 'مفيش نت. الطلب اتحفظ على الجهاز وهيتبعت لوحده');
+        return true;
+      }
       toast(context, e is String ? e : 'تعذر تسجيل الطلب، حاول تاني');
       _reload(); // the menu or a price may have changed under us
       return false;
@@ -306,6 +319,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
         final sections = buildSections(active, d.cats, categoryId: categoryId, query: query);
         final hasOther = active.any((m) => !catIds.contains(m['category_id']));
         return Column(children: [
+          OfflineBanner(repo: widget.repo, tenantId: widget.tenantId, queue: queue, onSent: () { widget.onCreated(); _reload(); }),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
             child: TextField(

@@ -13,6 +13,8 @@ import 'offers.dart';
 import '../features.dart';
 import 'credit.dart';
 import 'common.dart';
+import 'pin.dart';
+import 'receipt_sheet.dart';
 import '../theme.dart';
 
 /// Daily flow for a restaurant or cafe: take the order, prepare it, collect payment, read the day.
@@ -348,7 +350,19 @@ class CashierTab extends StatelessWidget {
     if (res == true && c.mounted) {
       final sp = split ? splitOf(pct == 0 ? base : amountDue(total, discountFor(total, pct)), num.tryParse(cashCtl.text.trim())) : null;
       await guarded(c, () async {
-        if (pct > 0) await repo.applyDiscount(o['id'] as String, 'percent', pct, reason);
+        if (pct > 0) {
+          try {
+            await repo.applyDiscount(o['id'] as String, 'percent', pct, reason);
+          } catch (e) {
+            if (e is String && e.contains('اطلب من المدير') && c.mounted && Features.of(c).on('pin')) {
+              final ap = await askApproval(c, repo, tenantId, o['id'] as String, 'discount');
+              if (ap == null) throw 'اتلغى الخصم';
+              await repo.applyDiscountApproved(o['id'] as String, 'percent', pct, reason, ap);
+            } else {
+              rethrow;
+            }
+          }
+        }
         if (sp != null) {
           await repo.paySplit(o['id'] as String, [{'method': 'cash', 'amount': sp.cash}, {'method': 'card', 'amount': sp.card}]);
         } else {
@@ -436,7 +450,7 @@ class CashierTab extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _orderHeader(o),
             const SizedBox(height: 8),
-            Row(children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?)), const Spacer(), IconButton(tooltip: 'نسخ الإيصال', visualDensity: VisualDensity.compact, onPressed: () async { await Clipboard.setData(ClipboardData(text: receiptText(o))); if (context.mounted) toast(context, 'اتنسخ الإيصال'); }, icon: const Icon(Icons.receipt_long_outlined)), IconButton(tooltip: 'عرض', visualDensity: VisualDensity.compact, onPressed: () async { if (await pickPromotion(context, repo, tenantId, o)) onChanged(); }, icon: const Icon(Icons.local_offer_outlined, size: 20)), IconButton(tooltip: 'قائمة أسعار', visualDensity: VisualDensity.compact, onPressed: () async { if (await pickPriceList(context, repo, tenantId, o)) onChanged(); }, icon: const Icon(Icons.price_change_outlined, size: 20)), IconButton(tooltip: 'ربط عميل', visualDensity: VisualDensity.compact, onPressed: () => _link(context, o), icon: const Icon(Icons.person_add_alt_1_outlined, size: 20))]),
+            Row(children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?)), const Spacer(), IconButton(tooltip: 'الإيصال', visualDensity: VisualDensity.compact, onPressed: () => showReceiptSheet(context, receiptText(o)), icon: const Icon(Icons.receipt_long_outlined)), IconButton(tooltip: 'عرض', visualDensity: VisualDensity.compact, onPressed: () async { if (await pickPromotion(context, repo, tenantId, o)) onChanged(); }, icon: const Icon(Icons.local_offer_outlined, size: 20)), IconButton(tooltip: 'قائمة أسعار', visualDensity: VisualDensity.compact, onPressed: () async { if (await pickPriceList(context, repo, tenantId, o)) onChanged(); }, icon: const Icon(Icons.price_change_outlined, size: 20)), IconButton(tooltip: 'ربط عميل', visualDensity: VisualDensity.compact, onPressed: () => _link(context, o), icon: const Icon(Icons.person_add_alt_1_outlined, size: 20))]),
             const Divider(height: 22),
             _orderLines(o),
             Container(
