@@ -117,11 +117,13 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('تسجيل الطلب'));
     await t.pumpAndSettle();
-    expect(find.textContaining('تعذر الاتصال'), findsOneWidget);
-    await t.tap(find.text('تسجيل الطلب'));
+    // the reply was lost: the order is kept on the device with its key (offline queue), not retried by hand
+    expect(find.textContaining('اتحفظ على الجهاز'), findsOneWidget);
+    expect(find.text('1 طلب مستني الإرسال من الجهاز ده'), findsOneWidget);
+    await t.tap(find.text('ابعت دلوقتي'));
     await t.pumpAndSettle();
-    expect(find.textContaining('تم تسجيل الطلب رقم 1'), findsOneWidget);
-    expect((await repo.openOrders('t1')).length, 1, reason: 'the retry reused the first order');
+    expect(find.text('1 طلب مستني الإرسال من الجهاز ده'), findsNothing);
+    expect((await repo.openOrders('t1')).length, 1, reason: 'the replay reused the first order, no second one');
   });
 
   testWidgets('the whole flow fits a 320px phone without overflow', (t) async {

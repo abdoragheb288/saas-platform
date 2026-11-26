@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:platform_app/data/receipt_out.dart';
 import 'package:platform_app/logic/receipt.dart';
 
 void main() {
@@ -18,5 +19,13 @@ void main() {
     expect(t.contains('خصم'), false);
     expect(t.contains('ضريبة'), false);
     expect(t.contains('الدفع'), false);
+  });
+
+  test('print page: 80 mm, RTL, text escaped', () {
+    final h = receiptHtml('قهوة <b>x</b> & شاي');
+    expect(h.contains('size:80mm'), true);
+    expect(h.contains('dir="rtl"'), true);
+    expect(h.contains('&lt;b&gt;x&lt;/b&gt; &amp; شاي'), true);
+    expect(h.contains('<b>x</b>'), false);
   });
 }
