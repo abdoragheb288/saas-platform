@@ -3,6 +3,7 @@ import '../data/repo.dart';
 import '../features.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'perfume_pack.dart';
 
 String _m(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
 
@@ -84,6 +85,10 @@ class _ItemSheetState extends State<_ItemSheet> {
           },
           child: const Text('احفظ الموسم'),
         ),
+        if (Features.of(context).on('attributes')) ...[
+          const SizedBox(height: 14),
+          AttributesEditor(repo: widget.repo, tenantId: widget.tenantId, itemId: widget.row['menu_item_id'] as String),
+        ],
         if (curveOn) ...[
           const SizedBox(height: 14),
           const Text('منحنى المقاسات', style: TextStyle(fontWeight: FontWeight.w700)),

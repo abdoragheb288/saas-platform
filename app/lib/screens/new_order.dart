@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import '../logic/cart.dart';
+import 'supermarket_pack.dart';
 import '../logic/catalog.dart';
 import 'common.dart';
 import '../theme.dart';
@@ -288,6 +289,10 @@ class _NewOrderTabState extends State<NewOrderTab> {
             onAdd: (id) { _add(id); setSheet(() {}); },
             onRemove: (id) { _remove(id); setSheet(() {}); if (cart.isEmpty && ctx.mounted) Navigator.pop(ctx); },
             onClear: () { setState(() { attemptKey = null; cart.clear(); }); Navigator.pop(ctx); },
+            onHold: Features.of(context).on('hold_cart') ? () async {
+              final held = await holdCartDialog(ctx, widget.repo, widget.tenantId, cart.snapshot(), table.text.trim());
+              if (held) { setState(() { attemptKey = null; cart.clear(); table.clear(); note.clear(); }); if (ctx.mounted) Navigator.pop(ctx); }
+            } : null,
             onSubmit: () async {
               setSheet(() {});
               final ok = await _submit();
@@ -322,7 +327,7 @@ class _NewOrderTabState extends State<NewOrderTab> {
           OfflineBanner(repo: widget.repo, tenantId: widget.tenantId, queue: queue, onSent: () { widget.onCreated(); _reload(); }),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-            child: TextField(
+            child: Row(children: [Expanded(child: TextField(
               controller: search,
               onChanged: (v) => setState(() => query = v),
               decoration: InputDecoration(
@@ -334,7 +339,17 @@ class _NewOrderTabState extends State<NewOrderTab> {
                 enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
                 focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: Ds.primary, width: 2)),
               ),
-            ),
+            )),
+            if (Features.of(context).on('hold_cart'))
+              IconButton(
+                tooltip: 'السلات المعلّقة',
+                icon: const Icon(Icons.pause_circle_outline),
+                onPressed: () async {
+                  final lines = await pickHeldCart(context, widget.repo, widget.tenantId);
+                  if (lines != null) setState(() { attemptKey = null; cart.restore(lines); });
+                },
+              ),
+            ]),
           ),
           if (d.cats.isNotEmpty)
             SizedBox(
@@ -563,13 +578,14 @@ class _Stepper extends StatelessWidget {
 }
 
 class _CartSheet extends StatelessWidget {
-  const _CartSheet({required this.cart, required this.menu, required this.table, required this.note, required this.busy, required this.onAdd, required this.onRemove, required this.onClear, required this.onSubmit});
+  const _CartSheet({this.onHold, required this.cart, required this.menu, required this.table, required this.note, required this.busy, required this.onAdd, required this.onRemove, required this.onClear, required this.onSubmit});
   final Cart cart;
   final Map<String, Rec> menu;
   final TextEditingController table, note;
   final bool busy;
   final void Function(String) onAdd, onRemove;
   final VoidCallback onClear, onSubmit;
+  final VoidCallback? onHold;
   @override
   Widget build(BuildContext context) {
     final ids = menu.keys.where((id) => cart.qtyOf(id) > 0).toList();
@@ -584,6 +600,7 @@ class _CartSheet extends StatelessWidget {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
                 const Expanded(child: Text('الطلب الحالي', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 20))),
+                if (onHold != null) IconButton(onPressed: onHold, icon: const Icon(Icons.pause_circle_outline), tooltip: 'علّق السلة'),
                 TextButton.icon(onPressed: onClear, icon: const Icon(Icons.delete_outline, size: 19), label: const Text('مسح الطلب'), style: TextButton.styleFrom(foregroundColor: Ds.danger)),
               ]),
               const SizedBox(height: 4),

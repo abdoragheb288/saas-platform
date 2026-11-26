@@ -9,6 +9,8 @@ import 'modifiers.dart';
 import 'tips.dart';
 import 'retail_pack.dart';
 import 'clothing_pack.dart';
+import 'perfume_pack.dart';
+import 'supermarket_pack.dart';
 import 'restaurant_pack.dart';
 import 'stock_branch.dart';
 import 'sales_admin.dart';
@@ -186,6 +188,22 @@ class TenantHome extends StatelessWidget {
                   subtitle: const Text('موسم الصنف والأصناف اللي واقفة', style: TextStyle(fontSize: 12)),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => SeasonsPage(repo: repo, tenantId: t['id'] as String))),
+                )),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('decanting'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.science_outlined), title: const Text('تفريغ الزجاجات', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('زجاجة لمل مع تكلفة المل', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => DecantPage(repo: repo, tenantId: t['id'] as String))),
+                )),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('supplier_deals'))
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.handshake_outlined), title: const Text('اتفاقات الموردين', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('أسعار متفق عليها وتغيّر التكلفة', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => SupplierDealsPage(repo: repo, tenantId: t['id'] as String))),
                 )),
               if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('tips'))
                 Padding(padding: const EdgeInsets.only(bottom: 16), child: ListTile(
