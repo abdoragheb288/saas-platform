@@ -80,7 +80,9 @@ abstract class Repo {
   // restaurant/cafe daily flow: menu -> order -> preparation -> cashier -> report
   Future<List<Rec>> menu(String tenantId);
   /// Returns the product id. [categoryId] null means no category.
-  Future<String> saveMenuItem(String tenantId, String? id, String name, num price, bool active, {String? categoryId});
+  /// [barcode] and [brandName] are optional (empty = none). A new brand name creates the brand (owner / manager).
+  Future<String> saveMenuItem(String tenantId, String? id, String name, num price, bool active, {String? categoryId, String? barcode, String? brandName});
+  Future<List<Rec>> brands(String tenantId);
   Future<List<Rec>> categories(String tenantId);
   Future<String> saveCategory(String tenantId, String? id, String name);
   /// Products in the category are kept and become uncategorised.
@@ -136,6 +138,15 @@ abstract class Repo {
   Future<Rec> closeShift(String shiftId, num counted, String? note);
   /// [day] null means today in Cairo time (decided by the server, not the device clock).
   Future<Rec> dailyReport(String tenantId, DateTime? day);
+  // customers (cashier module). Phone is unique per business.
+  Future<List<Rec>> customers(String tenantId);
+  /// [id] null creates. Returns the customer id.
+  Future<String> saveCustomer(String tenantId, String? id, String name, String? phone, String? note);
+  Future<void> setOrderCustomer(String orderId, String? customerId);
+  /// orders, spent (net of refunds), points.
+  Future<Rec> customerSummary(String customerId);
+  /// Owner / manager only. Returns the new balance.
+  Future<int> adjustLoyalty(String customerId, int delta, String reason);
   Future<void> openTicket(String tenantId, String subject, String body);
   Future<List<Rec>> tenantTickets(String tenantId);
   Future<List<Rec>> ticketMessages(String ticketId);

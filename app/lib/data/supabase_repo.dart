@@ -257,6 +257,11 @@ class SupabaseRepo implements Repo {
     'invalid status change': 'حالة الطلب اتغيرت، حدّث الشاشة',
     'order cannot be cancelled': 'الطلب اتسلّم أو اتلغى قبل كده',
     'unknown or inactive menu item': 'صنف في الطلب اتوقف أو اتحذف، راجع القائمة',
+    'phone already used by another customer': 'رقم التليفون ده مسجّل لعميل تاني',
+    'customer not found': 'العميل مش موجود',
+    'not enough points': 'رصيد النقاط مش كفاية',
+    'invalid points': 'عدد النقاط غير صالح',
+    'name required': 'اكتب الاسم',
     'cashier module is not enabled': 'وحدة الكاشير غير مفعلة في باقتك',
     'inventory module is not enabled': 'وحدة المخزون غير مفعلة في باقتك',
     'recipes module is not enabled': 'وحدة الوصفات غير مفعلة في باقتك',
@@ -296,19 +301,52 @@ class SupabaseRepo implements Repo {
   }
 
   @override
-  Future<List<Rec>> menu(String t) async =>
-      _l(await _c.from('menu_items').select('id,name,price,active,category_id').eq('tenant_id', t).order('name'));
+  Future<List<Rec>> customers(String t) async =>
+      _l(await _c.from('customers').select('id,name,phone,note,active').eq('tenant_id', t).order('name'));
 
   @override
-  Future<String> saveMenuItem(String t, String? id, String name, num price, bool active, {String? categoryId}) async {
+  Future<String> saveCustomer(String t, String? id, String name, String? phone, String? note) => _order(() async =>
+      await _c.rpc('upsert_customer', params: {'p_tenant': t, 'p_name': name, 'p_phone': phone, 'p_note': note, 'p_id': id}) as String);
+
+  @override
+  Future<void> setOrderCustomer(String orderId, String? customerId) =>
+      _order(() => _c.rpc('set_order_customer', params: {'p_order': orderId, 'p_customer': customerId}));
+
+  @override
+  Future<Rec> customerSummary(String id) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('customer_summary', params: {'p_customer': id}) as Map));
+
+  @override
+  Future<int> adjustLoyalty(String id, int delta, String reason) => _order(() async =>
+      (await _c.rpc('adjust_loyalty', params: {'p_customer': id, 'p_delta': delta, 'p_reason': reason}) as num).toInt());
+
+  @override
+  Future<List<Rec>> menu(String t) async =>
+      _l(await _c.from('menu_items').select('id,name,price,active,category_id,brand_id,barcode').eq('tenant_id', t).order('name'));
+
+  @override
+  Future<List<Rec>> brands(String t) async =>
+      _l(await _c.from('brands').select('id,name').eq('tenant_id', t).order('name'));
+
+  @override
+  Future<String> saveMenuItem(String t, String? id, String name, num price, bool active, {String? categoryId, String? barcode, String? brandName}) async {
     try {
+      final bc = (barcode ?? '').trim();
+      final bn = (brandName ?? '').trim();
+      String? brandId;
+      if (bn.isNotEmpty) {
+        final found = _l(await _c.from('brands').select('id').eq('tenant_id', t).eq('name', bn));
+        brandId = found.isNotEmpty ? found.first['id'] as String : (await _c.from('brands').insert({'tenant_id': t, 'name': bn}).select('id').single())['id'] as String;
+      }
+      final extra = {'barcode': bc.isEmpty ? null : bc, 'brand_id': brandId};
       if (id == null) {
-        final r = await _c.from('menu_items').insert({'tenant_id': t, 'name': name, 'price': price, 'active': active, 'category_id': categoryId}).select('id').single();
+        final r = await _c.from('menu_items').insert({'tenant_id': t, 'name': name, 'price': price, 'active': active, 'category_id': categoryId, ...extra}).select('id').single();
         return r['id'] as String;
       }
-      await _c.from('menu_items').update({'name': name, 'price': price, 'active': active, 'category_id': categoryId}).eq('id', id);
+      await _c.from('menu_items').update({'name': name, 'price': price, 'active': active, 'category_id': categoryId, ...extra}).eq('id', id);
       return id;
     } on PostgrestException catch (e) {
+      if (e.code == '23505' && (e.message.contains('barcode'))) throw 'الباركود ده مستخدم لصنف تاني';
       throw e.code == '23505' ? 'الصنف ده موجود بالاسم نفسه' : 'تعذر حفظ الصنف';
     }
   }

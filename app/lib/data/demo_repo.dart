@@ -296,17 +296,26 @@ class DemoRepo implements Repo {
   Future<List<Rec>> menu(String t) async => List.of(_menu);
 
   @override
-  Future<String> saveMenuItem(String t, String? id, String name, num price, bool active, {String? categoryId}) async {
+  Future<String> saveMenuItem(String t, String? id, String name, num price, bool active, {String? categoryId, String? barcode, String? brandName}) async {
     if (price < 0 || price > 100000) throw 'السعر غير صالح';
     if (_menu.any((m) => m['name'] == name && m['id'] != id)) throw 'الصنف ده موجود بالاسم نفسه';
     if (categoryId != null && !_cats.any((c) => c['id'] == categoryId)) throw 'تعذر حفظ الصنف';
+    final bc = (barcode ?? '').trim().isEmpty ? null : barcode!.trim();
+    if (bc != null && _menu.any((m) => m['barcode'] == bc && m['id'] != id)) throw 'الباركود ده مستخدم لصنف تاني';
+    final bn = (brandName ?? '').trim();
+    String? brandId;
+    if (bn.isNotEmpty) {
+      var b = _brands.where((x) => x['name'] == bn).toList();
+      if (b.isEmpty) { _brands.add({'id': 'b${_brands.length + 1}', 'name': bn}); b = [_brands.last]; }
+      brandId = b.first['id'] as String;
+    }
     if (id == null) {
       final nid = 'm${_menu.length + 1}';
-      _menu.add({'id': nid, 'name': name, 'price': price, 'active': active, 'category_id': categoryId});
+      _menu.add({'id': nid, 'name': name, 'price': price, 'active': active, 'category_id': categoryId, 'barcode': bc, 'brand_id': brandId});
       return nid;
     }
     final i = _menu.indexWhere((m) => m['id'] == id);
-    _menu[i] = {..._menu[i], 'name': name, 'price': price, 'active': active, 'category_id': categoryId};
+    _menu[i] = {..._menu[i], 'name': name, 'price': price, 'active': active, 'category_id': categoryId, 'barcode': bc, 'brand_id': brandId};
     return id;
   }
 
@@ -591,6 +600,43 @@ class DemoRepo implements Repo {
   Future<void> setMaterialCost(String id, num? unitCost) async {
     if (unitCost != null && (unitCost < 0 || unitCost > 1000000)) throw 'التكلفة غير صالحة';
     if (unitCost == null) { _costs.remove(id); } else { _costs[id] = unitCost; }
+  }
+  final _brands = <Rec>[];
+  @override
+  Future<List<Rec>> brands(String t) async => List.of(_brands);
+  final _customers = <Rec>[];
+  final _points = <String, int>{};
+  final _orderCustomer = <String, String?>{};
+  @override
+  Future<List<Rec>> customers(String t) async => List.of(_customers);
+  @override
+  Future<String> saveCustomer(String t, String? id, String name, String? phone, String? note) async {
+    final ph = (phone ?? '').trim().isEmpty ? null : phone!.trim();
+    if (name.trim().isEmpty) throw 'اكتب الاسم';
+    if (ph != null && _customers.any((c) => c['phone'] == ph && c['id'] != id)) throw 'رقم التليفون ده مسجّل لعميل تاني';
+    if (id == null) {
+      final nid = 'c${_customers.length + 1}';
+      _customers.add({'id': nid, 'name': name.trim(), 'phone': ph, 'note': note, 'active': true});
+      return nid;
+    }
+    final i = _customers.indexWhere((c) => c['id'] == id);
+    if (i < 0) throw 'العميل مش موجود';
+    _customers[i] = {..._customers[i], 'name': name.trim(), 'phone': ph, 'note': note};
+    return id;
+  }
+  @override
+  Future<void> setOrderCustomer(String orderId, String? customerId) async => _orderCustomer[orderId] = customerId;
+  @override
+  Future<Rec> customerSummary(String id) async {
+    final n = _orderCustomer.values.where((c) => c == id).length;
+    return {'orders': n, 'spent': 0, 'points': _points[id] ?? 0};
+  }
+  @override
+  Future<int> adjustLoyalty(String id, int delta, String reason) async {
+    final b = (_points[id] ?? 0) + delta;
+    if (delta == 0) throw 'عدد النقاط غير صالح';
+    if (b < 0) throw 'رصيد النقاط مش كفاية';
+    return _points[id] = b;
   }
   final _suppliers = <Rec>[
     {'id': 's1', 'name': 'مورد الألبان', 'phone': null, 'active': true},
