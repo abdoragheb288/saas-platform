@@ -256,7 +256,7 @@ class DemoRepo implements Repo {
         {'role': 'owner', 'tenants': {'id': 't1', 'name': 'كافيه الندى', 'status': 'active', 'tenant_modules': [{'module_code': 'cashier', 'enabled': true}, {'module_code': 'inventory', 'enabled': true}, {'module_code': 'recipes', 'enabled': true}], 'subscriptions': {'status': 'active', 'current_period_end': '2026-12-10', 'plans': {'name': 'تشغيل'}}}}
       ];
   @override
-  Future<String> createTenant(String name, String planCode) async => 't1';
+  Future<String> createTenant(String name, String planCode, {String businessType = 'restaurant'}) async => 't1';
   // ---- daily flow (in-memory; mirrors the server rules in migration 0009)
   final _menu = <Rec>[
     {'id': 'm1', 'name': 'لاتيه', 'price': 45.5, 'active': true, 'category_id': 'c1'},
@@ -280,6 +280,9 @@ class DemoRepo implements Repo {
     {'menu_item_id': 'm1', 'raw_material_id': 'r2', 'qty': 200},
     {'menu_item_id': 'm2', 'raw_material_id': 'r3', 'qty': 80},
   ];
+  final _costs = <String, num>{'r1': 0.6, 'r2': 0.04, 'r3': 0.02};
+  final _purchases = <Rec>[];
+  final _orderCosts = <String, Rec>{};
   final _moves = <Rec>[];
   void _move(String mat, num delta, String reason, [String? orderId, String? note]) {
     final i = _mats.indexWhere((m) => m['id'] == mat);
@@ -430,6 +433,10 @@ class DemoRepo implements Repo {
         final m = _mats.firstWhere((x) => x['id'] == e.key);
         if ((m['stock'] as num) < e.value) throw 'مخزون «${m['name']}» مش كفاية لبدء التحضير. زوّد الرصيد من المواد الخام الأول';
       }
+      var ct = 0.0, ok = true;
+      use.forEach((m, d) { final c = _costs[m]; if (c == null) { ok = false; } else { ct += c * d; } });
+      for (final i in (o['order_items'] as List)) { if (!_recipes.any((r) => r['menu_item_id'] == i['menu_item_id'])) ok = false; }
+      _orderCosts[id] = {'cost_total': ct, 'complete': ok};
       use.forEach((m, d) => _move(m, -d, 'sale', id));
     }
     o['status'] = status;
@@ -477,8 +484,70 @@ class DemoRepo implements Repo {
       'open_count': _orders.where((o) => const ['new', 'preparing', 'ready'].contains(o['status'])).length,
       'unpaid_count': unpaid.length, 'unpaid_total': sum(unpaid),
       'top_items': [for (final e in top.take(5)) {'name': e.key, 'qty': e.value}],
+      'costed_count': paid.where((o) => _orderCosts[o['id']]?['complete'] == true).length,
+      'uncosted_count': paid.where((o) => _orderCosts[o['id']]?['complete'] != true).length,
+      'costed_revenue': sum(paid.where((o) => _orderCosts[o['id']]?['complete'] == true)),
+      'cost': paid.where((o) => _orderCosts[o['id']]?['complete'] == true).fold<num>(0, (a, o) => a + (_orderCosts[o['id']]!['cost_total'] as num)),
     };
   }
+
+  @override
+  Future<List<Rec>> materialCosts(String t) async => [for (final e in _costs.entries) {'raw_material_id': e.key, 'avg_cost': e.value}];
+  @override
+  Future<void> setMaterialCost(String id, num? unitCost) async {
+    if (unitCost != null && (unitCost < 0 || unitCost > 1000000)) throw 'التكلفة غير صالحة';
+    if (unitCost == null) { _costs.remove(id); } else { _costs[id] = unitCost; }
+  }
+  final _suppliers = <Rec>[
+    {'id': 's1', 'name': 'مورد الألبان', 'phone': null, 'active': true},
+    {'id': 's2', 'name': 'سوق الجملة', 'phone': null, 'active': true},
+  ];
+  @override
+  Future<List<Rec>> suppliers(String t) async => List.of(_suppliers);
+  @override
+  Future<String> saveSupplier(String t, String name) async {
+    if (_suppliers.any((s) => s['name'] == name)) throw 'المورد ده موجود بالاسم نفسه';
+    final id = 's${_suppliers.length + 1}';
+    _suppliers.add({'id': id, 'name': name, 'phone': null, 'active': true});
+    return id;
+  }
+  @override
+  Future<void> linkMaterialProduct(String materialId, String? productId) async {
+    final i = _mats.indexWhere((m) => m['id'] == materialId);
+    if (i < 0) return;
+    if (productId != null && _mats.any((m) => m['id'] != materialId && m['product_id'] == productId)) throw 'المنتج ده مربوط بمادة تانية';
+    _mats[i] = {..._mats[i], 'product_id': productId, 'kind': productId == null ? 'ingredient' : 'product'};
+  }
+
+  @override
+  Future<Rec> receivePurchase(String t, String? supplier, String? note, List<Map<String, dynamic>> lines, String key, {String? supplierId}) async {
+    final prior = _purchases.where((p) => p['client_key'] == key);
+    if (prior.isNotEmpty) return {'id': prior.first['id'], 'total': prior.first['total'], 'repeat': true};
+    if (lines.isEmpty) throw 'أضف صنف واحد على الأقل';
+    num tot = 0;
+    for (final l in lines) {
+      final q = l['qty'], lt = l['line_total'];
+      if (q is! num || q <= 0 || lt is! num || lt < 0 || !_mats.any((m) => m['id'] == l['raw_material_id'])) throw 'بيانات المشتريات غير صالحة';
+    }
+    for (final l in lines) {
+      final id = l['raw_material_id'] as String, q = l['qty'] as num, lt = l['line_total'] as num;
+      final m = _mats.firstWhere((x) => x['id'] == id);
+      final old = _costs[id];
+      _costs[id] = (old == null || (m['stock'] as num) <= 0) ? lt / q : ((m['stock'] as num) * old + lt) / ((m['stock'] as num) + q);
+      _move(id, q, 'purchase', null, supplier);
+      tot += lt;
+    }
+    final pid = 'p${_purchases.length + 1}';
+    _purchases.insert(0, {
+      'id': pid, 'supplier': supplier, 'note': note, 'purchased_on': DateTime.now().toIso8601String().substring(0, 10), 'total': tot,
+      'created_at': DateTime.now().toIso8601String(), 'client_key': key,
+      'purchase_items': [for (final l in lines) {'raw_material_id': l['raw_material_id'], 'qty': l['qty'], 'line_total': l['line_total']}],
+    });
+    _bus.add(null);
+    return {'id': pid, 'total': tot, 'repeat': false};
+  }
+  @override
+  Future<List<Rec>> purchases(String t) async => List.of(_purchases);
 
   @override
   Future<List<Rec>> items(String t) async => List.of(_items);

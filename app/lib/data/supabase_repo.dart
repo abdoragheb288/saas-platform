@@ -237,8 +237,8 @@ class SupabaseRepo implements Repo {
       .select('role, tenants(id,name,status,tenant_modules(module_code,enabled),subscriptions(status,current_period_end,plans(name)))'));
 
   @override
-  Future<String> createTenant(String name, String plan) async =>
-      (await _c.rpc('create_tenant', params: {'p_name': name, 'p_plan_code': plan})) as String;
+  Future<String> createTenant(String name, String plan, {String businessType = 'restaurant'}) async =>
+      (await _c.rpc('create_tenant', params: {'p_name': name, 'p_plan_code': plan, 'p_business_type': businessType})) as String;
 
   @override
   Future<List<Rec>> items(String t) async =>
@@ -328,7 +328,7 @@ class SupabaseRepo implements Repo {
 
   @override
   Future<List<Rec>> materials(String t) async =>
-      _l(await _c.from('raw_materials').select('id,name,unit,stock,min_stock,active').eq('tenant_id', t).order('name'));
+      _l(await _c.from('raw_materials').select('id,name,unit,stock,min_stock,active,kind,product_id').eq('tenant_id', t).order('name'));
 
   @override
   Future<String> saveMaterial(String t, String? id, String name, String unit, num minStock, bool active) async {
@@ -359,6 +359,49 @@ class SupabaseRepo implements Repo {
   @override
   Future<List<Rec>> stockMovements(String id) async =>
       _l(await _c.from('stock_movements').select('id,delta,reason,note,created_at').eq('raw_material_id', id).order('id', ascending: false).limit(30));
+
+  @override
+  Future<List<Rec>> materialCosts(String t) async =>
+      _l(await _c.from('material_costs').select('raw_material_id,avg_cost').eq('tenant_id', t));
+
+  @override
+  Future<void> setMaterialCost(String id, num? unitCost) =>
+      _order(() => _c.rpc('set_material_cost', params: {'p_material': id, 'p_unit_cost': unitCost}));
+
+  @override
+  Future<Rec> receivePurchase(String t, String? supplier, String? note, List<Map<String, dynamic>> lines, String key, {String? supplierId}) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('receive_purchase', params: {'p_tenant': t, 'p_supplier': supplier, 'p_note': note, 'p_lines': lines, 'p_key': key, 'p_supplier_id': supplierId}) as Map));
+
+  @override
+  Future<List<Rec>> suppliers(String t) async =>
+      _l(await _c.from('suppliers').select('id,name,phone,active').eq('tenant_id', t).order('name'));
+
+  @override
+  Future<String> saveSupplier(String t, String name) async {
+    try {
+      final r = await _c.from('suppliers').insert({'tenant_id': t, 'name': name}).select('id').single();
+      return r['id'] as String;
+    } on PostgrestException catch (e) {
+      throw e.code == '23505' ? 'المورد ده موجود بالاسم نفسه' : 'تعذر حفظ المورد';
+    }
+  }
+
+  @override
+  Future<void> linkMaterialProduct(String id, String? productId) async {
+    try {
+      await _c.from('raw_materials').update({'product_id': productId, 'kind': productId == null ? 'ingredient' : 'product'}).eq('id', id);
+    } on PostgrestException catch (e) {
+      throw e.code == '23505' ? 'المنتج ده مربوط بمادة تانية' : 'تعذر الربط';
+    }
+  }
+
+  @override
+  Future<List<Rec>> purchases(String t) async => _l(await _c
+      .from('purchases')
+      .select('id,supplier,supplier_id,note,purchased_on,total,created_at,purchase_items(raw_material_id,qty,line_total)')
+      .eq('tenant_id', t)
+      .order('created_at', ascending: false)
+      .limit(60));
 
   @override
   Future<List<Rec>> openOrders(String t) async => _l(await _c

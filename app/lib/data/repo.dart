@@ -73,7 +73,7 @@ abstract class Repo {
 
   // tenant side
   Future<List<Rec>> myTenants();
-  Future<String> createTenant(String name, String planCode);
+  Future<String> createTenant(String name, String planCode, {String businessType = 'restaurant'});
   Future<List<Rec>> items(String tenantId);
   Future<void> addItem(String tenantId, String name, num qty);
 
@@ -97,6 +97,19 @@ abstract class Repo {
   /// Replaces the whole recipe of one product. Empty list clears it.
   Future<void> setRecipe(String menuItemId, List<Map<String, dynamic>> lines);
   Future<List<Rec>> stockMovements(String materialId);
+  // costs and purchases (owner / manager only; everyone else gets empty lists)
+  /// Cost per base unit of each costed material: raw_material_id, avg_cost.
+  Future<List<Rec>> materialCosts(String tenantId);
+  /// [unitCost] null clears the cost.
+  Future<void> setMaterialCost(String materialId, num? unitCost);
+  /// lines: raw_material_id, qty (base unit), line_total. [key] makes a retry return the first purchase.
+  Future<Rec> receivePurchase(String tenantId, String? supplier, String? note, List<Map<String, dynamic>> lines, String key, {String? supplierId});
+  // suppliers (owner / manager only) and linking a stock item to a sold product (direct sale deduction)
+  Future<List<Rec>> suppliers(String tenantId);
+  Future<String> saveSupplier(String tenantId, String name);
+  Future<void> linkMaterialProduct(String materialId, String? productId);
+  /// Newest first, each with purchase_items (raw_material_id, qty, line_total).
+  Future<List<Rec>> purchases(String tenantId);
   /// Orders still in play (not cancelled, and not both served and paid) with their lines, oldest first.
   Future<List<Rec>> openOrders(String tenantId);
   /// [key] makes a retry or double tap return the first order instead of creating a second one.
