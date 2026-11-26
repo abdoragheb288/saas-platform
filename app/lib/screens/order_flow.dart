@@ -23,10 +23,12 @@ import '../theme.dart';
 /// Fulfilment (new, preparing, ready, served) and payment are independent: an order can be paid
 /// first (counter) or after it is served (table). Payment only RECORDS money collected outside the app.
 class OrderFlow extends StatefulWidget {
-  const OrderFlow({super.key, required this.repo, required this.tenantId, required this.canManageMenu, required this.hasInventory, required this.hasRecipes, required this.account});
+  const OrderFlow({super.key, required this.repo, required this.tenantId, required this.canManageMenu, this.perms = const {'sell', 'discount', 'shifts', 'reports', 'customers', 'credit'}, required this.hasInventory, required this.hasRecipes, required this.account});
   final Repo repo;
   final String tenantId;
   final bool canManageMenu;
+  /// What this user may do (server-enforced). Tabs the user cannot use are hidden.
+  final Set<String> perms;
   /// Tenant has the inventory module: raw materials, recipes and stock.
   final bool hasInventory;
   /// Tenant also has the recipes module: recipe lines per product and automatic stock deduction.
@@ -72,15 +74,16 @@ class _OrderFlowState extends State<OrderFlow> {
       builder: (c, orders, reload) {
         final newCount = orders.where((o) => o['status'] == 'new').length;
         final unpaidCount = orders.where((o) => o['paid_at'] == null).length;
+        final canSell = widget.perms.contains('sell');
         final pages = <(String, IconData, Widget Function())>[
-          ('طلب جديد', Icons.add_shopping_cart, () => NewOrderTab(repo: repo, tenantId: tenantId, hasRecipes: hasRecipes, onCreated: reload, menuStamp: menuStamp)),
-          ('التحضير', Icons.soup_kitchen_outlined, () => PrepTab(repo: repo, orders: orders, onChanged: reload)),
-          ('الكاشير', Icons.point_of_sale, () => CashierTab(repo: repo, tenantId: tenantId, orders: orders, onChanged: reload, canAdjust: widget.canManageMenu)),
-          ('التقرير', Icons.bar_chart, () => ReportTab(repo: repo, tenantId: tenantId, refreshKey: orders.length)),
+          if (canSell) ('طلب جديد', Icons.add_shopping_cart, () => NewOrderTab(repo: repo, tenantId: tenantId, hasRecipes: hasRecipes, onCreated: reload, menuStamp: menuStamp)),
+          if (canSell) ('التحضير', Icons.soup_kitchen_outlined, () => PrepTab(repo: repo, orders: orders, onChanged: reload)),
+          if (canSell) ('الكاشير', Icons.point_of_sale, () => CashierTab(repo: repo, tenantId: tenantId, orders: orders, onChanged: reload, canAdjust: widget.canManageMenu)),
+          if (widget.perms.contains('reports')) ('التقرير', Icons.bar_chart, () => ReportTab(repo: repo, tenantId: tenantId, refreshKey: orders.length)),
           if (widget.canManageMenu) ('القائمة', Icons.restaurant_menu, () => CatalogAdmin(repo: repo, tenantId: tenantId, hasInventory: widget.hasInventory, hasRecipes: hasRecipes)),
           ('حسابي', Icons.person_outline, () => widget.account),
         ];
-        final badges = {1: newCount, 2: unpaidCount};
+        final badges = canSell ? {1: newCount, 2: unpaidCount} : <int, int>{};
         return Column(children: [
           Expanded(
             child: TabFade(

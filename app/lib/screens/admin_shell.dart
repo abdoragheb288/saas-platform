@@ -5,6 +5,7 @@ import 'common.dart';
 import '../theme.dart';
 import 'admin_pages.dart';
 import 'team_page.dart';
+import 'requests_page.dart';
 
 class _Sec {
   final String title;
@@ -55,6 +56,7 @@ class _AdminShellState extends State<AdminShell> {
     _Sec('نظرة عامة', Icons.dashboard_outlined, (m) => m.can('customers.view'), (r, m) => OverviewPage(repo: r, me: m)),
     _Sec('العملاء', Icons.storefront_outlined, (m) => m.can('customers.view'), (r, m) => CustomersPage(repo: r, me: m)),
     _Sec('الباقات', Icons.sell_outlined, (m) => m.can('plans.view') || m.can('plans.edit'), (r, m) => PlansPage(repo: r, me: m)),
+    _Sec('طلبات الاشتراك', Icons.inbox_outlined, (m) => m.can('subscriptions.view') || m.can('subscriptions.edit'), (r, m) => RequestsPage(repo: r, me: m)),
     _Sec('الدعم', Icons.support_agent_outlined, (m) => m.can('support.view'), (r, m) => TicketsPage(repo: r, me: m)),
     _Sec('التقارير', Icons.bar_chart, (m) => m.can('reports.view'), (r, m) => ReportsPage(repo: r)),
     _Sec('فريق الإدارة', Icons.groups_outlined, (m) => m.isOwner, (r, m) => TeamPage(repo: r)),
@@ -65,7 +67,7 @@ class _AdminShellState extends State<AdminShell> {
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 800;
     final cur = secs.isEmpty ? null : secs[idx.clamp(0, secs.length - 1)];
-    final title = Text(widget.me.isOwner ? 'لوحة مالك المنصة' : 'لوحة الإدارة');
+    final title = Text(widget.me.isOwner ? 'إدارة المنصة - المالك' : 'إدارة المنصة');
     final actions = [
       if (wide) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Center(child: Text(widget.me.email, style: const TextStyle(fontSize: 12)))),
       IconButton(tooltip: 'خروج', onPressed: widget.onSignOut, icon: const Icon(Icons.logout)),
@@ -92,7 +94,7 @@ class _AdminShellState extends State<AdminShell> {
     return Scaffold(
       appBar: AppBar(title: title, actions: actions),
       drawer: Drawer(child: SafeArea(child: ListView(children: [
-        Container(margin: const EdgeInsets.fromLTRB(12, 12, 12, 8), padding: const EdgeInsets.all(16), decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF312E81), Color(0xFF12142B)]), borderRadius: BorderRadius.circular(20)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Container(width: 40, height: 40, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(13)), child: const Icon(Icons.local_cafe_rounded, color: Ds.primary)), const SizedBox(height: 12), Text(widget.me.isOwner ? 'لوحة مالك المنصة' : 'لوحة الإدارة', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 17)), Text(widget.me.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFFB5B9D6), fontSize: 12))])),
+        Container(margin: const EdgeInsets.fromLTRB(12, 12, 12, 8), padding: const EdgeInsets.all(16), decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF312E81), Color(0xFF12142B)]), borderRadius: BorderRadius.circular(20)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Container(width: 40, height: 40, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(13)), child: const Icon(Icons.local_cafe_rounded, color: Ds.primary)), const SizedBox(height: 12), Text(widget.me.isOwner ? 'إدارة المنصة - المالك' : 'إدارة المنصة', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 17)), Text(widget.me.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFFB5B9D6), fontSize: 12))])),
         for (var i = 0; i < secs.length; i++)
           ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), selectedTileColor: Ds.primarySoft, selectedColor: Ds.primaryDark, leading: _icon(secs[i]), title: Text(secs[i].title, style: const TextStyle(fontWeight: FontWeight.w600)), selected: i == idx, onTap: () { setState(() => idx = i); Navigator.pop(context); }),
       ]))),

@@ -4,19 +4,12 @@ import 'common.dart';
 import '../theme.dart';
 import 'order_flow.dart';
 import '../features.dart';
-import 'expenses.dart';
-import 'modifiers.dart';
-import 'tips.dart';
-import 'retail_pack.dart';
-import 'clothing_pack.dart';
-import 'perfume_pack.dart';
-import 'supermarket_pack.dart';
-import 'restaurant_pack.dart';
-import 'stock_branch.dart';
 import 'sales_admin.dart';
 import 'pin.dart';
-import 'features_page.dart';
 import 'ticket_thread.dart';
+import 'settings_page.dart';
+import 'plans_showcase.dart';
+import 'onboarding_page.dart';
 
 const _moduleNames = {'cashier': 'الكاشير', 'inventory': 'المخزون', 'recipes': 'الوصفات', 'purchasing': 'المشتريات', 'stocktake': 'الجرد', 'payroll': 'الرواتب', 'central_warehouse': 'المخزن المركزي'};
 
@@ -29,11 +22,17 @@ class TenantHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('حساب النشاط'), actions: [
-          if (onBack != null) TextButton(onPressed: onBack, child: const Text('رجوع للإدارة')),
+          if (onBack != null) TextButton(onPressed: onBack, child: const Text('رجوع لإدارة المنصة')),
           IconButton(onPressed: onSignOut, icon: const Icon(Icons.logout), tooltip: 'خروج'),
         ]),
         body: Load<List<Rec>>(
-          future: repo.myTenants,
+          future: () async {
+            final l = await repo.myTenants();
+            if (l.isEmpty) return l;
+            final first = Map<String, dynamic>.from(l.first);
+            first['my_perms'] = await repo.myPerms((first['tenants'] as Map)['id'] as String);
+            return [first, ...l.skip(1)];
+          },
           builder: (c, list, reload) {
             if (list.isEmpty) return _Create(repo: repo, onDone: reload);
             final t = list.first['tenants'] as Map;
@@ -85,29 +84,21 @@ class TenantHome extends StatelessWidget {
               const SizedBox(height: 24),
               if (t['status'] == 'active' && !(hasCashier && hasInventory)) ItemsCard(repo: repo, tenantId: t['id']),
               const SizedBox(height: 16),
+              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']))
+                Padding(padding: const EdgeInsets.only(bottom: 16), child: ListTile(
+                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
+                  leading: const Icon(Icons.settings_outlined), title: const Text('إدارة النشاط', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('المستخدمين والمميزات والمصروفات وإعدادات نشاطك بس', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => SettingsPage(repo: repo, tenantId: t['id'] as String, role: list.first['role'] as String, off: Features.of(c).off))),
+                )),
               if (t['status'] == 'active' && list.first['role'] == 'owner')
                 Padding(padding: const EdgeInsets.only(bottom: 16), child: ListTile(
                   tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.tune_rounded), title: const Text('المميزات', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('اقفل أو افتح ميزات حسب نشاطك', style: TextStyle(fontSize: 12)),
+                  leading: const Icon(Icons.workspace_premium_outlined), title: const Text('الباقات والترقية', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('شوف اللي بيفتحه كل باقة واطلب الترقية', style: TextStyle(fontSize: 12)),
                   trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => FeaturesPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('expenses'))
-                Padding(padding: const EdgeInsets.only(bottom: 16), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.payments_outlined), title: const Text('المصروفات', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('إيجار ومرتبات وفواتير مع إجمالي لكل فئة', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => ExpensesPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('modifiers'))
-                Padding(padding: const EdgeInsets.only(bottom: 16), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.add_circle_outline), title: const Text('الإضافات', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('إضافات بسعر تتحط على الصنف وقت الطلب', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => ModifiersPage(repo: repo, tenantId: t['id'] as String))),
+                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => PlansShowcase(repo: repo, tenantId: t['id'] as String, currentPlanName: (sub?['plans'] as Map?)?['name'] as String?))),
                 )),
               if (t['status'] == 'active' && Features.of(c).on('pin'))
                 Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
@@ -125,94 +116,6 @@ class TenantHome extends StatelessWidget {
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => RefundPage(repo: repo, tenantId: t['id'] as String, viaApproval: true))),
                 )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('offline'))
-                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.cloud_off_outlined), title: const Text('مخزون ناقص من أوفلاين', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('طلبات اتقبلت بدون نت والمخزون نزل تحت الصفر', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => ShortfallsPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('bundles'))
-                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.layers_outlined), title: const Text('الباقات والكومبو', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('صنف بسعر واحد من أكتر من صنف', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => BundlesPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('transfers'))
-                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.swap_horiz), title: const Text('تحويل بين الفروع', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('انقل كمية من خامة لفرع تاني', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => TransfersPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('batches'))
-                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.event_available_outlined), title: const Text('الدفعات والصلاحية', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('وارد بتاريخ انتهاء وتنبيه بالمنتهي', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => BatchesPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('reservations'))
-                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.event_seat_outlined), title: const Text('الحجوزات', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('طاولة وساعة وعدد الأفراد', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => ReservationsPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('queue_display'))
-                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.tv_outlined), title: const Text('شاشة الدور', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('أرقام الجاهز وبيتحضّر', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => ReadyBoardPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('menu_engineering'))
-                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.insights_outlined), title: const Text('هندسة المنيو', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('الأصناف الرابحة والضعيفة وتكلفة عالية', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => MenuEngineeringPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('seasons'))
-                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.checkroom_outlined), title: const Text('المواسم والراكد', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('موسم الصنف والأصناف اللي واقفة', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => SeasonsPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('decanting'))
-                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.science_outlined), title: const Text('تفريغ الزجاجات', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('زجاجة لمل مع تكلفة المل', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => DecantPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('supplier_deals'))
-                Padding(padding: const EdgeInsets.only(bottom: 12), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.handshake_outlined), title: const Text('اتفاقات الموردين', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('أسعار متفق عليها وتغيّر التكلفة', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => SupplierDealsPage(repo: repo, tenantId: t['id'] as String))),
-                )),
-              if (t['status'] == 'active' && const ['owner', 'manager'].contains(list.first['role']) && Features.of(c).on('tips'))
-                Padding(padding: const EdgeInsets.only(bottom: 16), child: ListTile(
-                  tileColor: Ds.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard)),
-                  leading: const Icon(Icons.volunteer_activism_outlined), title: const Text('البقشيش', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('إجمالي البقشيش منفصل عن الإيراد', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => TipsPage(repo: repo, tenantId: t['id'] as String))),
-                )),
               if (t['status'] == 'active') TicketsCard(repo: repo, tenantId: t['id']),
             ]);
             if (t['status'] != 'active' || !hasCashier) return account;
@@ -220,6 +123,7 @@ class TenantHome extends StatelessWidget {
               repo: repo,
               tenantId: t['id'],
               canManageMenu: const ['owner', 'manager'].contains(list.first['role']),
+              perms: ((list.first['my_perms'] as List?) ?? memberPerms.keys.toList()).cast<String>().toSet(),
               hasInventory: hasInventory,
               hasRecipes: hasRecipes,
               account: account,
@@ -240,7 +144,7 @@ class _Create extends StatefulWidget {
 class _CreateState extends State<_Create> {
   final name = TextEditingController();
   String type = 'restaurant';
-  static const _types = {'restaurant': 'مطعم', 'cafe': 'كافيه', 'clothing': 'ملابس', 'perfume': 'عطور', 'supermarket': 'سوبر ماركت', 'other': 'آخر'};
+  static const _types = {'restaurant': 'مطعم', 'cafe': 'كافيه', 'clothing': 'ملابس', 'perfume': 'عطور', 'attar': 'عطارة', 'supermarket': 'سوبر ماركت', 'other': 'آخر'};
   @override
   Widget build(BuildContext context) => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380), child: Card(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Text('ابدأ بإنشاء حساب نشاطك (تجربة 14 يوم)'),
@@ -251,7 +155,7 @@ class _CreateState extends State<_Create> {
         const SizedBox(height: 6),
         Wrap(spacing: 6, runSpacing: 6, children: [for (final e in _types.entries) ChoiceChip(label: Text(e.value), selected: type == e.key, labelStyle: TextStyle(fontWeight: FontWeight.w600, color: type == e.key ? Colors.white : Ds.ink), onSelected: (_) => setState(() => type = e.key))]),
         const SizedBox(height: 12),
-        FilledButton(onPressed: () { if (name.text.trim().isEmpty) return; guarded(context, () async { final id = await widget.repo.createTenant(name.text.trim(), 'basic', businessType: type); await widget.repo.applyPreset(id); }, widget.onDone); }, child: const Text('إنشاء')),
+        FilledButton(onPressed: () { if (name.text.trim().isEmpty) return; guarded(context, () async { final id = await widget.repo.createTenant(name.text.trim(), 'basic', businessType: type); await widget.repo.applyPreset(id); if (context.mounted) await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => OnboardingPage(repo: widget.repo, tenantId: id, businessName: name.text.trim()))); }, widget.onDone); }, child: const Text('إنشاء')),
       ])))));
 }
 

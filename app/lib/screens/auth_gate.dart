@@ -28,6 +28,7 @@ class _AuthGateState extends State<AuthGate> {
     setState(() => loading = true);
     try {
       var m = await widget.repo.currentUser();
+      if (m != null && !m.isStaff) { try { await widget.repo.claimTenantInvites(); } catch (_) {} }
       if (m != null && !m.isStaff) {
         // The server decides: owner claim only succeeds for the configured, confirmed owner email.
         if (await widget.repo.claimOwner() || await widget.repo.claimInvite()) m = await widget.repo.currentUser();
@@ -105,7 +106,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     Row(children: [
                       Container(width: 46, height: 46, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15)), child: const Icon(Icons.local_cafe_rounded, color: Ds.primary, size: 26)),
                       const SizedBox(width: 12),
-                      const Text('منصة الإدارة', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Colors.white)),
+                      const Text('إدارة المنصة', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Colors.white)),
                     ]),
                     const SizedBox(height: 22),
                     const Text('شغّل مطعمك أو كافيهك من مكان واحد', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: Colors.white, height: 1.4)),
