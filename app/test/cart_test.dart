@@ -37,4 +37,18 @@ void main() {
     expect(money(136.5), '136.50');
     expect(money(0.1 + 0.2), '0.30');
   });
+  test('variant lines are separate and sent with variant_id', () {
+    final c = Cart();
+    final a = Cart.lineKey('m1', 'v1'), b = Cart.lineKey('m1', 'v2');
+    c.add(a); c.add(a); c.add(b); c.add('m2');
+    expect(c.qtyOfItem('m1'), 3);
+    expect(c.lineCount, 3);
+    expect(c.total({a: 20, b: 30, 'm2': 5}), 75);
+    expect(c.lastKeyOfItem('m1'), b);
+    final lines = c.toLines();
+    expect(lines.firstWhere((l) => l['variant_id'] == 'v1')['qty'], 2);
+    expect(lines.firstWhere((l) => l['menu_item_id'] == 'm2').containsKey('variant_id'), false);
+    c.retainOnly({'m2', a});
+    expect(c.lineCount, 2);
+  });
 }
