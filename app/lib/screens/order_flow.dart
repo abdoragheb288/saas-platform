@@ -1,7 +1,8 @@
-import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import '../logic/cart.dart';
+import 'catalog_admin.dart';
+import 'new_order.dart';
 import 'common.dart';
 
 /// Daily flow for a restaurant or cafe: take the order, prepare it, collect payment, read the day.
@@ -9,10 +10,14 @@ import 'common.dart';
 /// Fulfilment (new, preparing, ready, served) and payment are independent: an order can be paid
 /// first (counter) or after it is served (table). Payment only RECORDS money collected outside the app.
 class OrderFlow extends StatefulWidget {
-  const OrderFlow({super.key, required this.repo, required this.tenantId, required this.canManageMenu, required this.account});
+  const OrderFlow({super.key, required this.repo, required this.tenantId, required this.canManageMenu, required this.hasInventory, required this.hasRecipes, required this.account});
   final Repo repo;
   final String tenantId;
   final bool canManageMenu;
+  /// Tenant has the inventory module: raw materials, recipes and stock.
+  final bool hasInventory;
+  /// Tenant also has the recipes module: recipe lines per product and automatic stock deduction.
+  final bool hasRecipes;
   final Widget account;
   @override
   State<OrderFlow> createState() => _OrderFlowState();
@@ -35,11 +40,11 @@ class _OrderFlowState extends State<OrderFlow> {
         final newCount = orders.where((o) => o['status'] == 'new').length;
         final unpaidCount = orders.where((o) => o['paid_at'] == null).length;
         final pages = <(String, IconData, Widget Function())>[
-          ('طلب جديد', Icons.add_shopping_cart, () => NewOrderTab(repo: repo, tenantId: tenantId, onCreated: reload, menuStamp: menuStamp)),
+          ('طلب جديد', Icons.add_shopping_cart, () => NewOrderTab(repo: repo, tenantId: tenantId, hasRecipes: widget.hasRecipes, onCreated: reload, menuStamp: menuStamp)),
           ('التحضير', Icons.soup_kitchen_outlined, () => PrepTab(repo: repo, orders: orders, onChanged: reload)),
           ('الكاشير', Icons.point_of_sale, () => CashierTab(repo: repo, orders: orders, onChanged: reload)),
           ('التقرير', Icons.bar_chart, () => ReportTab(repo: repo, tenantId: tenantId, refreshKey: orders.length)),
-          if (widget.canManageMenu) ('القائمة', Icons.restaurant_menu, () => MenuTab(repo: repo, tenantId: tenantId)),
+          if (widget.canManageMenu) ('القائمة', Icons.restaurant_menu, () => CatalogAdmin(repo: repo, tenantId: tenantId, hasInventory: widget.hasInventory, hasRecipes: widget.hasRecipes)),
           ('حسابي', Icons.person_outline, () => widget.account),
         ];
         final badges = {1: newCount, 2: unpaidCount};
@@ -78,195 +83,6 @@ class _Badged extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) => Badge(isLabelVisible: count > 0, label: Text('$count'), backgroundColor: color, child: child);
-}
-
-// ---------------------------------------------------------------- new order
-
-class NewOrderTab extends StatefulWidget {
-  const NewOrderTab({super.key, required this.repo, required this.tenantId, required this.onCreated, required this.menuStamp});
-  final Repo repo;
-  final String tenantId;
-  /// Refreshes the kitchen and cashier lists right away (realtime also does it, but must not be the only path).
-  final VoidCallback onCreated;
-  final int menuStamp;
-  @override
-  State<NewOrderTab> createState() => _NewOrderTabState();
-}
-
-class _NewOrderTabState extends State<NewOrderTab> {
-  final cart = Cart();
-  final table = TextEditingController();
-  final note = TextEditingController();
-  bool busy = false;
-  late Future<List<Rec>> menuF = widget.repo.menu(widget.tenantId);
-  // One key per order attempt: a retry or double tap after a network failure returns the same order.
-  // It changes whenever the cart or the fields change, so an edited order is never mistaken for the old one.
-  String? attemptKey;
-
-  @override
-  void initState() {
-    super.initState();
-    table.addListener(_edited);
-    note.addListener(_edited);
-  }
-
-  void _edited() => attemptKey = null;
-
-  void _reloadMenu() => setState(() { menuF = widget.repo.menu(widget.tenantId); });
-
-  @override
-  void didUpdateWidget(NewOrderTab old) {
-    super.didUpdateWidget(old);
-    if (old.menuStamp != widget.menuStamp) _reloadMenu();
-  }
-
-  static String _newKey() {
-    final r = Random.secure();
-    final b = List<int>.generate(16, (_) => r.nextInt(256));
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
-  }
-
-  @override
-  void dispose() {
-    table.dispose();
-    note.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (busy || cart.isEmpty) return;
-    setState(() => busy = true);
-    try {
-      final key = attemptKey ??= _newKey();
-      final r = await widget.repo.createOrder(widget.tenantId, table.text, note.text, cart.toLines(), key);
-      if (!mounted) return;
-      setState(() { cart.clear(); table.clear(); note.clear(); attemptKey = null; });
-      widget.onCreated();
-      toast(context, 'تم تسجيل الطلب رقم ${r['number']}  •  ${money(r['total'] as num)} ج');
-    } catch (e) {
-      if (!mounted) return;
-      toast(context, e is String ? e : 'تعذر تسجيل الطلب، حاول تاني');
-      _reloadMenu(); // the menu or a price may have changed under us
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<List<Rec>>(
-      future: menuF,
-      builder: (c, s) {
-        if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-        if (s.hasError) return Empty('تعذر تحميل القائمة');
-        final menu = s.data!.where((m) => m['active'] == true).toList();
-        final price = {for (final m in menu) m['id'] as String: m['price'] as num};
-        cart.retainOnly(price.keys.toSet());
-        if (menu.isEmpty) return const Empty('القائمة فاضية. ضيف أصناف من تبويب «القائمة» الأول.');
-        return Column(children: [
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () async { setState(() { menuF = widget.repo.menu(widget.tenantId); }); await menuF; },
-              child: GridView.builder(
-                padding: const EdgeInsets.all(12),
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, mainAxisExtent: 96, crossAxisSpacing: 10, mainAxisSpacing: 10),
-                itemCount: menu.length,
-                itemBuilder: (_, i) {
-                  final m = menu[i];
-                  final id = m['id'] as String;
-                  final q = cart.qtyOf(id);
-                  return _MenuTile(
-                    name: '${m['name']}', price: m['price'] as num, qty: q,
-                    onAdd: () { attemptKey = null; if (!cart.add(id)) toast(context, 'وصلت للحد الأقصى للصنف ده'); setState(() {}); },
-                    onRemove: () => setState(() { attemptKey = null; cart.remove(id); }),
-                  );
-                },
-              ),
-            ),
-          ),
-          _CartBar(cart: cart, price: price, table: table, note: note, busy: busy, onSubmit: _submit, onClear: () => setState(() { attemptKey = null; cart.clear(); })),
-        ]);
-      },
-    );
-  }
-}
-
-class _MenuTile extends StatelessWidget {
-  const _MenuTile({required this.name, required this.price, required this.qty, required this.onAdd, required this.onRemove});
-  final String name;
-  final num price;
-  final int qty;
-  final VoidCallback onAdd, onRemove;
-  @override
-  Widget build(BuildContext context) {
-    final sel = qty > 0;
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: sel ? cs.primaryContainer : cs.surfaceContainerHighest.withValues(alpha: .5),
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onAdd,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-            const Spacer(),
-            Row(children: [
-              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('${money(price)} ج', style: TextStyle(color: cs.primary, fontWeight: FontWeight.bold)))),
-              const Spacer(),
-              if (sel) ...[
-                InkWell(onTap: onRemove, borderRadius: BorderRadius.circular(16), child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.remove_circle_outline, size: 24))),
-                Text('$qty', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              ],
-            ]),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _CartBar extends StatelessWidget {
-  const _CartBar({required this.cart, required this.price, required this.table, required this.note, required this.busy, required this.onSubmit, required this.onClear});
-  final Cart cart;
-  final Map<String, num> price;
-  final TextEditingController table, note;
-  final bool busy;
-  final VoidCallback onSubmit, onClear;
-  @override
-  Widget build(BuildContext context) => Material(
-        elevation: 8,
-        color: Theme.of(context).colorScheme.surface,
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [
-                SizedBox(width: 96, child: TextField(controller: table, maxLength: 40, decoration: const InputDecoration(labelText: 'طاولة', isDense: true, counterText: '', border: OutlineInputBorder()))),
-                const SizedBox(width: 8),
-                Expanded(child: TextField(controller: note, maxLength: 200, decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)', isDense: true, counterText: '', border: OutlineInputBorder()))),
-              ]),
-              const SizedBox(height: 8),
-              Row(children: [
-                if (!cart.isEmpty) IconButton(onPressed: onClear, icon: const Icon(Icons.delete_outline), tooltip: 'مسح الطلب'),
-                Expanded(child: Text(cart.isEmpty ? 'اضغط على الأصناف لإضافتها' : '${cart.itemCount} صنف  •  ${money(cart.total(price))} ج',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: cart.isEmpty ? Colors.grey : null))),
-                FilledButton.icon(
-                  onPressed: cart.isEmpty || busy ? null : onSubmit,
-                  icon: busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send),
-                  label: const Text('تسجيل الطلب'),
-                  style: FilledButton.styleFrom(minimumSize: const Size(132, 48)),
-                ),
-              ]),
-            ]),
-          ),
-        ),
-      );
 }
 
 // ---------------------------------------------------------------- shared order card
@@ -311,7 +127,7 @@ Future<void> _cancelOrder(BuildContext c, Repo repo, Rec o, VoidCallback done) a
     context: c,
     builder: (ctx) => AlertDialog(
       title: Text('إلغاء الطلب رقم ${o['number']}؟'),
-      content: const Text('الطلب الملغي مبيدخلش في التقرير ومينفعش يرجع.'),
+      content: Text(o['status'] == 'new' ? 'الطلب الملغي مبيدخلش في التقرير ومينفعش يرجع. المخزون مش هيتأثر.' : 'الطلب الملغي مبيدخلش في التقرير ومينفعش يرجع. التحضير بدأ، فالمواد الخام اللي اتخصمت مش هترجع للمخزون.'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('لا')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إلغاء الطلب'))],
     ),
   );
@@ -506,85 +322,4 @@ class _ReportTabState extends State<ReportTab> {
           },
         ),
       ]);
-}
-
-// ---------------------------------------------------------------- menu management
-
-class MenuTab extends StatefulWidget {
-  const MenuTab({super.key, required this.repo, required this.tenantId});
-  final Repo repo;
-  final String tenantId;
-  @override
-  State<MenuTab> createState() => _MenuTabState();
-}
-
-class _MenuTabState extends State<MenuTab> {
-  late Future<List<Rec>> f = widget.repo.menu(widget.tenantId);
-  void _load() => setState(() { f = widget.repo.menu(widget.tenantId); });
-
-  Future<void> _edit(Rec? m) async {
-    final name = TextEditingController(text: m == null ? '' : '${m['name']}');
-    final price = TextEditingController(text: m == null ? '' : money(m['price'] as num));
-    var active = m?['active'] != false;
-    String? err;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => AlertDialog(
-          title: Text(m == null ? 'صنف جديد' : 'تعديل الصنف'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: name, maxLength: 80, decoration: const InputDecoration(labelText: 'اسم الصنف', counterText: '')),
-            TextField(controller: price, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'السعر (جنيه)')),
-            SwitchListTile(contentPadding: EdgeInsets.zero, value: active, title: const Text('متاح للطلب'), onChanged: (v) => set(() => active = v)),
-            if (err != null) Text(err!, style: const TextStyle(color: Colors.red)),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-            FilledButton(
-              onPressed: () async {
-                final p = num.tryParse(price.text.trim().replaceAll(',', '.'));
-                if (name.text.trim().isEmpty) { set(() => err = 'اكتب اسم الصنف'); return; }
-                if (p == null || p < 0 || p > 100000) { set(() => err = 'السعر لازم يكون رقم من 0 لـ 100000'); return; }
-                try {
-                  await widget.repo.saveMenuItem(widget.tenantId, m?['id'] as String?, name.text.trim(), p, active);
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  _load();
-                } catch (e) {
-                  set(() => err = e is String ? e : 'تعذر حفظ الصنف');
-                }
-              },
-              child: const Text('حفظ'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<List<Rec>>(
-        future: f,
-        builder: (c, s) {
-          if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-          if (s.hasError) return const Empty('تعذر تحميل القائمة');
-          final menu = s.data!;
-          return ListView(padding: const EdgeInsets.all(12), children: [
-            Row(children: [
-              Expanded(child: Text('قائمة الأصناف', style: Theme.of(c).textTheme.titleMedium)),
-              FilledButton.icon(onPressed: () => _edit(null), icon: const Icon(Icons.add), label: const Text('صنف')),
-            ]),
-            const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('تغيير السعر مبيأثرش على الطلبات القديمة. الصنف المتوقف بيختفي من شاشة الطلب.', style: TextStyle(color: Colors.grey, fontSize: 12))),
-            if (menu.isEmpty) const Empty('لسه مفيش أصناف'),
-            for (final m in menu)
-              Card(
-                child: ListTile(
-                  title: Text('${m['name']}', style: TextStyle(color: m['active'] == true ? null : Colors.grey)),
-                  subtitle: Text('${money(m['price'] as num)} ج${m['active'] == true ? '' : '  •  متوقف'}'),
-                  trailing: const Icon(Icons.edit_outlined),
-                  onTap: () => _edit(m),
-                ),
-              ),
-          ]);
-        },
-      );
 }

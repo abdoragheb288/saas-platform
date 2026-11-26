@@ -24,6 +24,10 @@ class TenantHome extends StatelessWidget {
             if (list.isEmpty) return _Create(repo: repo, onDone: reload);
             final t = list.first['tenants'] as Map;
             final sub = (t['subscriptions'] is List ? ((t['subscriptions'] as List).isEmpty ? null : (t['subscriptions'] as List).first) : t['subscriptions']) as Map?;
+            final mods = (t['tenant_modules'] as List? ?? const []).cast<Map>();
+            final hasCashier = mods.any((m) => m['module_code'] == 'cashier' && m['enabled'] == true);
+            final hasInventory = mods.any((m) => m['module_code'] == 'inventory' && m['enabled'] == true);
+            final hasRecipes = hasInventory && mods.any((m) => m['module_code'] == 'recipes' && m['enabled'] == true);
             final account = ListView(padding: const EdgeInsets.all(20), children: [
               Text('${t['name']}', style: Theme.of(c).textTheme.headlineSmall),
               const SizedBox(height: 6),
@@ -34,23 +38,23 @@ class TenantHome extends StatelessWidget {
               const SizedBox(height: 8),
               Wrap(spacing: 10, runSpacing: 10, children: [
                 for (final m in _moduleNames.entries)
-                  (m.key == 'inventory' || m.key == 'cashier')
+                  (m.key == 'inventory' || m.key == 'cashier' || (m.key == 'recipes' && hasRecipes))
                       ? Chip(avatar: const Icon(Icons.check_circle, size: 16, color: Colors.green), label: Text('${m.value} (متاح)'))
                       : Chip(avatar: const Icon(Icons.lock_clock, size: 16), label: Text('${m.value} (غير متاح بعد)', style: const TextStyle(color: Colors.grey))),
               ]),
-              const Padding(padding: EdgeInsets.only(top: 6), child: Text('المتاح في هذه النسخة التجريبية: مسار الطلب والتحضير والكاشير وتقرير اليوم، ووحدة المخزون الأساسية. باقي الوحدات لم تُبنَ بعد.', style: TextStyle(color: Colors.grey, fontSize: 12))),
+              const Padding(padding: EdgeInsets.only(top: 6), child: Text('المتاح في هذه النسخة التجريبية: التصنيفات والمنتجات، المواد الخام وحركة المخزون (والوصفات لو باقتك فيها وحدة الوصفات)، مسار الطلب والتحضير والكاشير وتقرير اليوم. باقي الوحدات لم تُبنَ بعد.', style: TextStyle(color: Colors.grey, fontSize: 12))),
               const SizedBox(height: 24),
-              if (t['status'] == 'active') ItemsCard(repo: repo, tenantId: t['id']),
+              if (t['status'] == 'active' && !(hasCashier && hasInventory)) ItemsCard(repo: repo, tenantId: t['id']),
               const SizedBox(height: 16),
               if (t['status'] == 'active') TicketsCard(repo: repo, tenantId: t['id']),
             ]);
-            final mods = (t['tenant_modules'] as List? ?? const []).cast<Map>();
-            final hasCashier = mods.any((m) => m['module_code'] == 'cashier' && m['enabled'] == true);
             if (t['status'] != 'active' || !hasCashier) return account;
             return OrderFlow(
               repo: repo,
               tenantId: t['id'],
               canManageMenu: const ['owner', 'manager'].contains(list.first['role']),
+              hasInventory: hasInventory,
+              hasRecipes: hasRecipes,
               account: account,
             );
           },
