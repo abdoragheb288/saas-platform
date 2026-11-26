@@ -218,5 +218,146 @@ await as(owner, q=>q(`select owner_finish_reset($1)`, [nu]));
 assert.equal((await admin.query('select count(*)::int c from auth.sessions where user_id=$1',[nu])).rows[0].c, 0); ok('reset revokes the person sessions');
 const aud7 = (await admin.query(`select actor_email, new_data::text t from audit_log where table_name='platform_staff' order by id desc limit 4`)).rows;
 assert(aud7.every(x=>x.actor_email==='owner@x')); ok('provisioning/reset audited with the owner as actor');
+
+// ---- restaurant/cafe daily flow (0009)
+const money = x => Number(x);
+await admin.query(`update tenants set status='active' where id=$1`, [ta]);
+const emp = await mk('emp@x'); await admin.query(`insert into tenant_members(tenant_id,user_id,role) values($1,$2,'staff')`, [ta, emp]);
+const mA = await as(ca, q=>q(`insert into menu_items(tenant_id,name,price) values($1,'Latte',45.50),($1,'Croissant',30) returning id,name`, [ta]));
+const latte = mA.rows.find(r=>r.name==='Latte').id, crois = mA.rows.find(r=>r.name==='Croissant').id;
+const sugarB = (await as(cb, q=>q(`insert into menu_items(tenant_id,name,price) values($1,'Tea',10) returning id`, [tb]))).rows[0].id;
+await denied('plain staff cannot edit the menu', as(emp, q=>q(`insert into menu_items(tenant_id,name,price) values($1,'Free',0)`, [ta])));
+await denied('negative price rejected', as(ca, q=>q(`insert into menu_items(tenant_id,name,price) values($1,'Neg',-1)`, [ta])));
+await denied('duplicate menu name rejected', as(ca, q=>q(`insert into menu_items(tenant_id,name,price) values($1,'Latte',1)`, [ta])));
+assert.equal((await as(emp, q=>q('select * from menu_items'))).rowCount, 2);
+assert.equal((await as(cb, q=>q('select * from menu_items'))).rowCount, 1);
+assert.equal((await as(rando, q=>q('select * from menu_items'))).rowCount, 0); ok('menu: admin-only writes, tenant-isolated reads');
+const lines = (a, b) => JSON.stringify([{ menu_item_id: latte, qty: a }, { menu_item_id: crois, qty: b }]);
+const o1 = (await as(emp, q=>q(`select create_order($1,'T4','no sugar',$2::jsonb) r`, [ta, lines(2, 1)]))).rows[0].r;
+assert.equal(o1.number, 1); assert.equal(money(o1.total), 121); ok('order total is computed on the server (2x45.50 + 30 = 121)');
+const o2 = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [ta, lines(1, 0 + 1)]))).rows[0].r;
+assert.equal(o2.number, 2); ok('order numbers increase per tenant');
+assert.equal((await as(cb, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [tb, JSON.stringify([{menu_item_id: sugarB, qty: 1}])]))).rows[0].r.number, 1); ok('numbering is per tenant');
+await denied('client cannot pass a price', as(emp, q=>q(`insert into orders(tenant_id,number,total) values($1,99,0)`, [ta])));
+await denied('client cannot edit orders directly', as(emp, q=>q(`update orders set total=1 where id=$1`, [o1.id])));
+await denied('client cannot edit order lines directly', as(emp, q=>q(`update order_items set unit_price=0 where order_id=$1`, [o1.id])));
+await denied('client cannot delete orders', as(emp, q=>q(`delete from orders where id=$1`, [o1.id])));
+await denied('order for another tenant denied', as(emp, q=>q(`select create_order($1,null,null,$2::jsonb)`, [tb, JSON.stringify([{menu_item_id: sugarB, qty: 1}])])));
+await denied('menu item of another tenant denied', as(emp, q=>q(`select create_order($1,null,null,$2::jsonb)`, [ta, JSON.stringify([{menu_item_id: sugarB, qty: 1}])])));
+await denied('quantity 0 denied', as(emp, q=>q(`select create_order($1,null,null,$2::jsonb)`, [ta, lines(0, 1)])));
+await denied('quantity 100 denied', as(emp, q=>q(`select create_order($1,null,null,$2::jsonb)`, [ta, lines(100, 1)])));
+await denied('empty order denied', as(emp, q=>q(`select create_order($1,null,null,'[]'::jsonb)`, [ta])));
+await denied('non-array lines denied', as(emp, q=>q(`select create_order($1,null,null,'{}'::jsonb)`, [ta])));
+await denied('rando cannot order', as(rando, q=>q(`select create_order($1,null,null,$2::jsonb)`, [ta, lines(1, 1)])));
+assert.equal((await admin.query(`select count(*)::int c from orders where tenant_id=$1`, [ta])).rows[0].c, 2); ok('rejected orders leave no partial rows');
+assert.equal((await as(cb, q=>q('select * from orders where tenant_id=$1', [ta]))).rowCount, 0);
+assert.equal((await as(cb, q=>q('select * from order_items where tenant_id=$1', [ta]))).rowCount, 0);
+assert.equal((await as(owner, q=>q('select * from orders'))).rowCount, 0); ok('orders are isolated, even from platform staff');
+// price changes do not rewrite history
+await as(ca, q=>q(`update menu_items set price=99 where id=$1`, [latte]));
+assert.equal(money((await as(emp, q=>q(`select total from orders where id=$1`, [o1.id]))).rows[0].total), 121);
+assert.equal(money((await as(emp, q=>q(`select sum(unit_price*qty) t from order_items where order_id=$1`, [o1.id]))).rows[0].t), 121); ok('later price edits do not change past orders');
+await as(ca, q=>q(`update menu_items set price=45.50, active=false where id=$1`, [crois]));
+await denied('inactive item cannot be ordered', as(emp, q=>q(`select create_order($1,null,null,$2::jsonb)`, [ta, lines(1, 1)])));
+await as(ca, q=>q(`update menu_items set active=true where id=$1`, [crois]));
+await as(ca, q=>q(`update menu_items set price=45.50 where id=$1`, [latte]));
+// preparation
+await denied('cannot skip to ready', as(emp, q=>q(`select set_order_status($1,'ready')`, [o1.id])));
+await denied('cannot serve before ready', as(emp, q=>q(`select set_order_status($1,'served')`, [o1.id])));
+await denied('unknown status denied', as(emp, q=>q(`select set_order_status($1,'paid')`, [o1.id])));
+await denied('other tenant cannot move the order', as(cb, q=>q(`select set_order_status($1,'preparing')`, [o1.id])));
+await as(emp, q=>q(`select set_order_status($1,'preparing')`, [o1.id]));
+await as(emp, q=>q(`select set_order_status($1,'preparing')`, [o1.id])); // double tap: no-op
+await denied('cannot go back to new', as(emp, q=>q(`select set_order_status($1,'new')`, [o1.id])));
+await as(emp, q=>q(`select set_order_status($1,'ready')`, [o1.id]));
+assert.equal((await as(emp, q=>q(`select status from orders where id=$1`, [o1.id]))).rows[0].status, 'ready'); ok('preparation: new -> preparing -> ready, no skipping, repeats are harmless');
+// cashier, pay-after-prep: payment only records money collected outside the system
+await denied('invalid payment method', as(emp, q=>q(`select pay_order($1,'crypto')`, [o1.id])));
+await denied('other tenant cannot pay', as(cb, q=>q(`select pay_order($1,'cash')`, [o1.id])));
+await as(emp, q=>q(`select pay_order($1,'cash')`, [o1.id]));
+await as(emp, q=>q(`select pay_order($1,'cash')`, [o1.id])); // retry with the same method: no-op
+await denied('paid order cannot switch method', as(emp, q=>q(`select pay_order($1,'card')`, [o1.id])));
+await denied('paid order cannot be cancelled', as(emp, q=>q(`select set_order_status($1,'cancelled')`, [o1.id])));
+await as(emp, q=>q(`select set_order_status($1,'served')`, [o1.id]));
+await denied('served order cannot be cancelled', as(emp, q=>q(`select set_order_status($1,'cancelled')`, [o1.id])));
+const po = (await as(emp, q=>q(`select status, payment_method, paid_by from orders where id=$1`, [o1.id]))).rows[0];
+assert.equal(po.status, 'served'); assert.equal(po.payment_method, 'cash'); assert.equal(po.paid_by, emp); ok('pay-after-prep: paid once (retry safe), payer recorded, then served');
+// second order: cancel; cancelled cannot be paid or restarted
+await as(emp, q=>q(`select set_order_status($1,'cancelled')`, [o2.id]));
+await as(emp, q=>q(`select set_order_status($1,'cancelled')`, [o2.id])); // repeat: no-op
+await denied('cancelled order cannot restart', as(emp, q=>q(`select set_order_status($1,'preparing')`, [o2.id])));
+await denied('cancelled order cannot be paid', as(emp, q=>q(`select pay_order($1,'cash')`, [o2.id])));
+// third: pay-before-prep (counter service)
+const o3 = (await as(emp, q=>q(`select create_order($1,'T7',null,$2::jsonb) r`, [ta, JSON.stringify([{menu_item_id: latte, qty: 3}])]))).rows[0].r;
+await as(emp, q=>q(`select pay_order($1,'card')`, [o3.id]));
+await denied('paid-first order cannot be cancelled', as(emp, q=>q(`select set_order_status($1,'cancelled')`, [o3.id])));
+for (const st of ['preparing','ready','served']) await as(emp, q=>q(`select set_order_status($1,$2)`, [o3.id, st]));
+ok('pay-before-prep: paid while new, then prepared and served');
+const o4 = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [ta, JSON.stringify([{menu_item_id: crois, qty: 1}])]))).rows[0].r;
+// daily report
+const today = (await admin.query(`select to_char(now() at time zone 'Africa/Cairo','YYYY-MM-DD') d`)).rows[0].d;
+const rep0 = (await as(emp, q=>q(`select daily_report($1,$2::date) r`, [ta, today]))).rows[0].r;
+assert.equal(rep0.paid_count, 2); assert.equal(money(rep0.revenue), 121 + 136.5); assert.equal(money(rep0.cash), 121); assert.equal(money(rep0.card), 136.5);
+assert.equal(rep0.cancelled_count, 1); assert.equal(rep0.open_count, 1);
+assert.equal(rep0.unpaid_count, 1); assert.equal(money(rep0.unpaid_total), 45.5);
+const repNull = (await as(emp, q=>q(`select daily_report($1) r`, [ta]))).rows[0].r;
+assert.equal(repNull.day, today); assert.equal(repNull.paid_count, 2); // no date means today in Cairo
+assert.equal(rep0.top_items[0].name, 'Latte'); assert.equal(rep0.top_items[0].qty, 5);
+ok('daily report: revenue, cash/card split, cancelled, still-open and top items match the orders');
+const rep1 = (await as(emp, q=>q(`select daily_report($1,'2001-01-01') r`, [ta]))).rows[0].r;
+assert.equal(rep1.paid_count, 0); assert.equal(money(rep1.revenue), 0); assert.deepEqual(rep1.top_items, []); ok('an empty day reports zeros');
+assert.equal((await as(cb, q=>q(`select daily_report($1,$2::date) r`, [tb, today]))).rows[0].r.paid_count, 0); ok('other tenant report is separate');
+await denied('report for another tenant denied', as(cb, q=>q(`select daily_report($1,$2::date)`, [ta, today])));
+// Cairo day boundary: an order paid at 23:30 Cairo on day D belongs to D, 00:30 next day to D+1
+await admin.query(`alter table orders disable trigger audit_orders`);
+await admin.query(`update orders set paid_at = (($2::date)::timestamp + interval '23 hours 30 minutes') at time zone 'Africa/Cairo' where id=$1`, [o1.id, '2030-05-10']);
+await admin.query(`update orders set paid_at = (($2::date)::timestamp + interval '1 day 30 minutes') at time zone 'Africa/Cairo' where id=$1`, [o3.id, '2030-05-10']);
+await admin.query(`alter table orders enable trigger audit_orders`);
+assert.equal((await as(emp, q=>q(`select daily_report($1,'2030-05-10') r`, [ta]))).rows[0].r.paid_count, 1);
+assert.equal((await as(emp, q=>q(`select daily_report($1,'2030-05-11') r`, [ta]))).rows[0].r.paid_count, 1); ok('report day boundaries follow Cairo time');
+// idempotent create: same key returns the first order, different key makes a new one
+const key = '11111111-1111-4111-8111-111111111111';
+const k1 = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb,$3::uuid) r`, [ta, lines(1, 0 + 1), key]))).rows[0].r;
+const k2 = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb,$3::uuid) r`, [ta, lines(1, 0 + 1), key]))).rows[0].r;
+assert.equal(k1.id, k2.id); assert.equal(k1.number, k2.number);
+assert.equal((await admin.query(`select count(*)::int c from orders where tenant_id=$1 and client_key=$2`, [ta, key])).rows[0].c, 1); ok('create_order is idempotent per client key');
+await denied('same key in another tenant does not leak the order', as(cb, q=>q(`select create_order($1,null,null,$2::jsonb,$3::uuid)`, [ta, lines(1, 1), key])));
+const k3 = (await as(cb, q=>q(`select create_order($1,null,null,$2::jsonb,$3::uuid) r`, [tb, JSON.stringify([{menu_item_id: sugarB, qty: 1}]), key]))).rows[0].r;
+assert.notEqual(k3.id, k1.id); ok('client keys are scoped per tenant');
+// money rounding: 3 x 33.33 stays exact
+const odd = (await as(ca, q=>q(`insert into menu_items(tenant_id,name,price) values($1,'Odd',33.33) returning id`, [ta]))).rows[0].id;
+const ro = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [ta, JSON.stringify([{menu_item_id: odd, qty: 3}])]))).rows[0].r;
+assert.equal(money(ro.total), 99.99); ok('totals are exact to the piastre');
+await as(emp, q=>q(`select set_order_status($1,'cancelled')`, [ro.id]));
+// real concurrency: two staff pay the same order with different methods, and create with one key, on separate connections
+const c1 = pg.getPgClient(), c2 = pg.getPgClient(); await c1.connect(); await c2.connect();
+const asOn = async (c, uid, sql, params) => { await c.query('begin'); try { await c.query('set local role authenticated'); await c.query(`select set_config('request.uid',$1,true)`, [uid]); const r = await c.query(sql, params); await c.query('commit'); return r; } catch (e) { await c.query('rollback'); throw e; } };
+const oc = (await as(emp, q=>q(`select create_order($1,null,null,$2::jsonb) r`, [ta, lines(1, 0 + 1)]))).rows[0].r;
+const race = await Promise.allSettled([asOn(c1, emp, `select pay_order($1,'cash')`, [oc.id]), asOn(c2, emp, `select pay_order($1,'card')`, [oc.id])]);
+assert.equal(race.filter(r => r.status === 'fulfilled').length, 1, 'exactly one payment wins');
+const won = (await admin.query(`select payment_method from orders where id=$1`, [oc.id])).rows[0].payment_method;
+assert(won === 'cash' || won === 'card'); ok('two staff paying at once: exactly one method is recorded, the other is refused');
+const ck = '22222222-2222-4222-8222-222222222222';
+const race2 = await Promise.all([asOn(c1, emp, `select create_order($1,null,null,$2::jsonb,$3::uuid) r`, [ta, lines(1, 0 + 1), ck]), asOn(c2, emp, `select create_order($1,null,null,$2::jsonb,$3::uuid) r`, [ta, lines(1, 0 + 1), ck])]);
+assert.equal(race2[0].rows[0].r.id, race2[1].rows[0].r.id); ok('simultaneous double tap creates one order');
+const race3 = await Promise.allSettled([asOn(c1, emp, `select set_order_status($1,'preparing')`, [oc.id]), asOn(c2, emp, `select set_order_status($1,'cancelled')`, [oc.id])]);
+assert((await admin.query(`select status from orders where id=$1`, [oc.id])).rows[0].status !== 'new'); ok('concurrent status changes serialise to one valid outcome');
+await c1.end(); await c2.end();
+// gates
+await admin.query(`update tenants set status='suspended' where id=$1`, [ta]);
+await denied('suspended tenant cannot order', as(emp, q=>q(`select create_order($1,null,null,$2::jsonb)`, [ta, lines(1, 1)])));
+await denied('suspended tenant cannot move orders', as(emp, q=>q(`select set_order_status($1,'preparing')`, [o4.id])));
+assert.equal((await as(emp, q=>q('select * from orders'))).rowCount, 0);
+await admin.query(`update tenants set status='active' where id=$1`, [ta]);
+await admin.query(`update tenant_modules set enabled=false where tenant_id=$1 and module_code='cashier'`, [ta]);
+await denied('tenant without the cashier module cannot order', as(emp, q=>q(`select create_order($1,null,null,$2::jsonb)`, [ta, lines(1, 1)])));
+await denied('...nor read its report', as(emp, q=>q(`select daily_report($1,$2::date)`, [ta, today])));
+await admin.query(`update tenant_modules set enabled=true where tenant_id=$1 and module_code='cashier'`, [ta]);
+ok('suspended tenants and tenants without the module are blocked');
+await denied('anon cannot call order functions', (async()=>{await admin.query('begin'); try{ await admin.query('set local role anon'); await admin.query(`select create_order($1,null,null,'[]'::jsonb)`, [ta]); } finally { await admin.query('rollback'); }})());
+await denied('helper guard is not callable by users', as(emp, q=>q(`select require_order_access($1)`, [ta])));
+const au9 = (await admin.query(`select actor_email, table_name, action from audit_log where table_name in ('orders','menu_items') order by id`)).rows;
+assert(au9.some(x=>x.table_name==='orders' && x.actor_email==='emp@x')); assert(au9.some(x=>x.table_name==='menu_items' && x.actor_email==='a@x')); ok('orders and menu changes are audited with the actor ('+au9.length+' rows)');
+
 console.log(`\n${n} test groups passed`);
 await admin.end(); await pg.stop();
