@@ -4,6 +4,7 @@ import '../logic/cart.dart';
 import '../logic/catalog.dart';
 import '../logic/costing.dart';
 import 'common.dart';
+import 'inventory_control.dart';
 import 'purchases.dart';
 import '../theme.dart';
 import '../features.dart';
@@ -619,6 +620,18 @@ class _MaterialsView extends StatelessWidget {
         icon: const Icon(Icons.local_shipping_outlined),
         label: const Text('المشتريات واستلام الخامات'),
       ),
+      if (['stocktake', 'purchase_orders', 'supplier_ledger', 'wastage'].any(Features.of(context).on))
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: OutlinedButton.icon(
+            onPressed: () async {
+              await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => InventoryControlPage(repo: repo, tenantId: tenantId)));
+              reload();
+            },
+            icon: const Icon(Icons.fact_check_outlined),
+            label: const Text('الجرد وأوامر الشراء والهالك'),
+          ),
+        ),
       const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('سجّل الاستلام والجرد من هنا. الرصيد بيتخصم تلقائيًا عند بدء تحضير الطلب (لو الوصفات مفعّلة في باقتك)، ومبيرجعش لو الطلب اتلغى بعد بدء التحضير.', style: TextStyle(color: Ds.muted, fontSize: 12))),
       if (low.isNotEmpty)
         Card(

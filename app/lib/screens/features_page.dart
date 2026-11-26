@@ -41,7 +41,11 @@ class _FeaturesPageState extends State<FeaturesPage> {
                 const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('اقفل أي ميزة مش بتستخدمها عشان الشاشات تبقى أبسط. بياناتك بتفضل محفوظة ولو رجّعت الميزة هتلاقيها زي ما هي.', style: TextStyle(color: Ds.muted, fontSize: 13))),
                 Container(
                   decoration: BoxDecoration(color: Ds.card, borderRadius: BorderRadius.circular(Ds.rCard), boxShadow: Ds.e1),
-                  child: Material(type: MaterialType.transparency, child: Column(children: [
+                  child: Material(type: MaterialType.transparency, child: Theme(data: Theme.of(context).copyWith(switchTheme: SwitchThemeData(
+                    thumbColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? Colors.white : Ds.muted),
+                    trackColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? Ds.primary : Ds.alt),
+                    trackOutlineColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? Colors.transparent : Ds.muted),
+                  )), child: Column(children: [
                     for (final (i, f) in featureCatalog.indexed) ...[
                       if (i > 0) const Divider(indent: 16, endIndent: 16, height: 1),
                       SwitchListTile(
@@ -51,7 +55,7 @@ class _FeaturesPageState extends State<FeaturesPage> {
                         onChanged: busy.contains(f.$1) ? null : (v) => _set(f.$1, v),
                       ),
                     ],
-                  ])),
+                  ]))),
                 ),
               ]),
       );
