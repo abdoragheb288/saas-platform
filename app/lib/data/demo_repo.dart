@@ -806,7 +806,7 @@ class DemoRepo implements Repo {
     final pid = 'p${_purchases.length + 1}';
     _purchases.insert(0, {
       'id': pid, 'supplier': supplier, 'note': note, 'purchased_on': DateTime.now().toIso8601String().substring(0, 10), 'total': tot,
-      'created_at': DateTime.now().toIso8601String(), 'client_key': key,
+      'created_at': DateTime.now().toIso8601String(), 'client_key': key, 'supplier_id': supplierId,
       'purchase_items': [for (final l in lines) {'raw_material_id': l['raw_material_id'], 'qty': l['qty'], 'line_total': l['line_total']}],
     });
     _bus.add(null);
@@ -840,4 +840,106 @@ class DemoRepo implements Repo {
     _read.remove(id);
     _bus.add(null);
   }
+
+  final _pos = <Rec>[];
+  final _supPays = <Rec>[];
+  final _counts = <String, Map<String, num>>{};
+  final _posted = <String>{};
+
+  @override
+  Future<num> recordWaste(String id, num qty, String reason) async {
+    final m = _mats.firstWhere((x) => x['id'] == id);
+    if (qty <= 0 || reason.trim().isEmpty) throw 'بيانات غير صالحة';
+    if (qty > (m['stock'] as num)) throw 'الكمية أكبر من الرصيد';
+    _move(id, -qty, 'adjust', null, 'waste:${reason.trim()}');
+    _bus.add(null);
+    return _mats.firstWhere((x) => x['id'] == id)['stock'] as num;
+  }
+
+  @override
+  Future<List<Rec>> wasteReport(String t) async {
+    final by = <String, num>{};
+    for (final mv in _moves) {
+      if ((mv['note'] as String?)?.startsWith('waste:') ?? false) by[mv['raw_material_id'] as String] = (by[mv['raw_material_id']] ?? 0) - (mv['delta'] as num);
+    }
+    return [for (final e in by.entries) {
+      'raw_material_id': e.key, 'name': _mats.firstWhere((m) => m['id'] == e.key)['name'], 'unit': _mats.firstWhere((m) => m['id'] == e.key)['unit'],
+      'qty': e.value, 'cost': (e.value * (_costs[e.key] ?? 0)),
+    }];
+  }
+
+  @override
+  Future<String> startStocktake(String t, String key) async { _counts.putIfAbsent(key, () => {}); return key; }
+
+  @override
+  Future<void> setStocktakeCount(String s, String m, num counted) async {
+    if (_posted.contains(s)) throw 'الجرد اتسجل قبل كده';
+    if (counted < 0) throw 'الكمية غير صالحة';
+    _counts.putIfAbsent(s, () => {})[m] = counted;
+  }
+
+  @override
+  Future<Rec> postStocktake(String s) async {
+    if (_posted.contains(s)) return {'posted': true, 'adjusted': 0, 'repeat': true};
+    var n = 0;
+    for (final e in (_counts[s] ?? {}).entries) {
+      final d = e.value - (_mats.firstWhere((m) => m['id'] == e.key)['stock'] as num);
+      if (d != 0) { _move(e.key, d, 'adjust', null, 'stocktake:$s'); n++; }
+    }
+    _posted.add(s);
+    _bus.add(null);
+    return {'posted': true, 'adjusted': n, 'repeat': false};
+  }
+
+  @override
+  Future<List<Rec>> purchaseOrders(String t) async => List.of(_pos);
+
+  @override
+  Future<String> createPurchaseOrder(String t, String? supplierId, String? note, List<Map<String, dynamic>> lines, String key) async {
+    final prior = _pos.where((p) => p['client_key'] == key);
+    if (prior.isNotEmpty) return prior.first['id'] as String;
+    if (lines.isEmpty) throw 'أضف صنف واحد على الأقل';
+    final id = 'po${_pos.length + 1}';
+    _pos.insert(0, {'id': id, 'supplier_id': supplierId, 'status': 'ordered', 'note': note, 'created_at': DateTime.now().toIso8601String(), 'client_key': key,
+      'purchase_order_items': [for (final l in lines) {'raw_material_id': l['raw_material_id'], 'qty': l['qty'], 'est_total': l['est_total'] ?? 0}]});
+    _bus.add(null);
+    return id;
+  }
+
+  @override
+  Future<void> cancelPurchaseOrder(String id) async {
+    final i = _pos.indexWhere((p) => p['id'] == id);
+    if (_pos[i]['status'] == 'received') throw 'الأمر اتستلم قبل كده';
+    _pos[i] = {..._pos[i], 'status': 'cancelled'};
+    _bus.add(null);
+  }
+
+  @override
+  Future<Rec> receivePurchaseOrder(String id, {List<Map<String, dynamic>>? lines}) async {
+    final i = _pos.indexWhere((p) => p['id'] == id);
+    if (_pos[i]['status'] == 'received') return {'id': _pos[i]['purchase_id'], 'repeat': true};
+    if (_pos[i]['status'] == 'cancelled') throw 'الأمر ملغي';
+    final ls = lines ?? [for (final l in _pos[i]['purchase_order_items'] as List) {'raw_material_id': l['raw_material_id'], 'qty': l['qty'], 'line_total': l['est_total']}];
+    final r = await receivePurchase('t', null, 'PO', ls, id, supplierId: _pos[i]['supplier_id'] as String?);
+    _pos[i] = {..._pos[i], 'status': 'received', 'purchase_id': r['id']};
+    _bus.add(null);
+    return r;
+  }
+
+  @override
+  Future<void> paySupplier(String t, String supplierId, num amount, String? note, String key) async {
+    if (amount <= 0) throw 'المبلغ غير صالح';
+    if (_supPays.any((p) => p['client_key'] == key)) return;
+    _supPays.add({'supplier_id': supplierId, 'amount': amount, 'client_key': key});
+    _bus.add(null);
+  }
+
+  @override
+  Future<List<Rec>> supplierBalances(String t) async => [
+    for (final s in _suppliers) () {
+      final bought = _purchases.where((p) => p['supplier_id'] == s['id']).fold<num>(0, (a, p) => a + (p['total'] as num));
+      final paid = _supPays.where((p) => p['supplier_id'] == s['id']).fold<num>(0, (a, p) => a + (p['amount'] as num));
+      return {'supplier_id': s['id'], 'name': s['name'], 'purchased': bought, 'paid': paid, 'balance': bought - paid};
+    }(),
+  ];
 }

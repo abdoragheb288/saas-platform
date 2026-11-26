@@ -184,4 +184,21 @@ abstract class Repo {
   Future<List<Rec>> tenantTickets(String tenantId);
   Future<List<Rec>> ticketMessages(String ticketId);
   Future<void> addTicketMessage(String ticketId, String body, {required bool fromStaff, bool internal = false});
+
+  // inventory control (owner / manager; each call also needs its feature on)
+  Future<num> recordWaste(String materialId, num qty, String reason);
+  /// Per material: raw_material_id, name, unit, qty, cost.
+  Future<List<Rec>> wasteReport(String tenantId);
+  Future<String> startStocktake(String tenantId, String key);
+  Future<void> setStocktakeCount(String sessionId, String materialId, num counted);
+  /// Returns {posted, adjusted, repeat}.
+  Future<Rec> postStocktake(String sessionId);
+  /// Newest first, each with purchase_order_items (raw_material_id, qty, est_total).
+  Future<List<Rec>> purchaseOrders(String tenantId);
+  Future<String> createPurchaseOrder(String tenantId, String? supplierId, String? note, List<Map<String, dynamic>> lines, String key);
+  Future<void> cancelPurchaseOrder(String id);
+  Future<Rec> receivePurchaseOrder(String id, {List<Map<String, dynamic>>? lines});
+  Future<void> paySupplier(String tenantId, String supplierId, num amount, String? note, String key);
+  /// Per supplier: supplier_id, name, purchased, paid, balance.
+  Future<List<Rec>> supplierBalances(String tenantId);
 }

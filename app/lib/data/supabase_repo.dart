@@ -251,6 +251,13 @@ class SupabaseRepo implements Repo {
 
   // ---- daily flow. Writes are server functions; their errors are mapped to Arabic messages.
   static const _orderErrors = {
+    'feature is off': 'الميزة دي مقفولة من إعدادات المميزات',
+    'insufficient stock': 'الكمية أكبر من الرصيد الحالي',
+    'stocktake already posted': 'الجرد اتسجل قبل كده',
+    'already received': 'الأمر اتستلم قبل كده',
+    'order cancelled': 'الأمر ملغي',
+    'unknown supplier': 'المورد غير موجود',
+    'invalid reason': 'اكتب السبب (لحد 150 حرف)',
     'order already paid': 'الطلب ده اتسجل له تحصيل بطريقة تانية',
     'order is cancelled': 'الطلب ملغي',
     'a paid order cannot be cancelled': 'الطلب المدفوع مينفعش يتلغي',
@@ -692,4 +699,48 @@ class SupabaseRepo implements Repo {
   @override
   Future<void> addTicketMessage(String id, String body, {required bool fromStaff, bool internal = false}) =>
       _c.from('ticket_messages').insert({'ticket_id': id, 'body': body, 'from_staff': fromStaff, 'internal': internal});
+
+  @override
+  Future<num> recordWaste(String materialId, num qty, String reason) => _order(() async =>
+      (await _c.rpc('record_waste', params: {'p_material': materialId, 'p_qty': qty, 'p_reason': reason}) as num));
+
+  @override
+  Future<List<Rec>> wasteReport(String t) => _order(() async =>
+      _l(await _c.rpc('waste_report', params: {'p_tenant': t, 'p_from': null, 'p_to': null})));
+
+  @override
+  Future<String> startStocktake(String t, String key) => _order(() async =>
+      (await _c.rpc('start_stocktake', params: {'p_tenant': t, 'p_key': key})) as String);
+
+  @override
+  Future<void> setStocktakeCount(String sessionId, String materialId, num counted) => _order(() =>
+      _c.rpc('set_stocktake_count', params: {'p_session': sessionId, 'p_material': materialId, 'p_counted': counted}));
+
+  @override
+  Future<Rec> postStocktake(String sessionId) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('post_stocktake', params: {'p_session': sessionId}) as Map));
+
+  @override
+  Future<List<Rec>> purchaseOrders(String t) async => _l(await _c.from('purchase_orders')
+      .select('id,supplier_id,status,note,expected_on,created_at,purchase_order_items(raw_material_id,qty,est_total)')
+      .eq('tenant_id', t).order('created_at', ascending: false));
+
+  @override
+  Future<String> createPurchaseOrder(String t, String? supplierId, String? note, List<Map<String, dynamic>> lines, String key) => _order(() async =>
+      (await _c.rpc('create_purchase_order', params: {'p_tenant': t, 'p_supplier': supplierId, 'p_note': note, 'p_expected': null, 'p_lines': lines, 'p_key': key})) as String);
+
+  @override
+  Future<void> cancelPurchaseOrder(String id) => _order(() => _c.rpc('cancel_purchase_order', params: {'p_po': id}));
+
+  @override
+  Future<Rec> receivePurchaseOrder(String id, {List<Map<String, dynamic>>? lines}) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('receive_purchase_order', params: {'p_po': id, 'p_lines': lines}) as Map));
+
+  @override
+  Future<void> paySupplier(String t, String supplierId, num amount, String? note, String key) => _order(() =>
+      _c.rpc('pay_supplier', params: {'p_tenant': t, 'p_supplier': supplierId, 'p_amount': amount, 'p_note': note, 'p_key': key}));
+
+  @override
+  Future<List<Rec>> supplierBalances(String t) => _order(() async =>
+      _l(await _c.rpc('supplier_balances', params: {'p_tenant': t})));
 }
