@@ -108,7 +108,7 @@ class _CreateState extends State<_Create> {
         const SizedBox(height: 12),
         const Align(alignment: AlignmentDirectional.centerStart, child: Text('نوع النشاط')),
         const SizedBox(height: 6),
-        Wrap(spacing: 6, runSpacing: 6, children: [for (final e in _types.entries) ChoiceChip(label: Text(e.value), selected: type == e.key, onSelected: (_) => setState(() => type = e.key))]),
+        Wrap(spacing: 6, runSpacing: 6, children: [for (final e in _types.entries) ChoiceChip(label: Text(e.value), selected: type == e.key, labelStyle: TextStyle(fontWeight: FontWeight.w600, color: type == e.key ? Colors.white : Ds.ink), onSelected: (_) => setState(() => type = e.key))]),
         const SizedBox(height: 12),
         FilledButton(onPressed: () { if (name.text.trim().isEmpty) return; guarded(context, () => widget.repo.createTenant(name.text.trim(), 'basic', businessType: type), widget.onDone); }, child: const Text('إنشاء')),
       ])))));

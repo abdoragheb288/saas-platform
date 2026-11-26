@@ -203,7 +203,7 @@ class _TicketsPageState extends State<TicketsPage> {
             const SizedBox(height: 8),
             Wrap(spacing: 8, children: [
               for (final f in const {'all': 'الكل', 'mine': 'تذاكري', 'unassigned': 'غير معيّنة'}.entries)
-                ChoiceChip(label: Text(f.value), selected: filter == f.key, onSelected: (_) => setState(() => filter = f.key)),
+                ChoiceChip(label: Text(f.value), selected: filter == f.key, labelStyle: TextStyle(fontWeight: FontWeight.w600, color: filter == f.key ? Colors.white : Ds.ink), onSelected: (_) => setState(() => filter = f.key)),
             ]),
             Builder(builder: (_) { if (t.isNotEmpty) autoOpenTicket(c, repo, t.first, staff: true, canReply: me.can('support.edit')); return const SizedBox.shrink(); }),
             if (t.isEmpty) const Empty('لا توجد تذاكر في هذا العرض'),

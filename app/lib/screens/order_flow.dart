@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import '../logic/cart.dart';
+import '../logic/payment.dart';
 import '../logic/costing.dart';
 import 'catalog_admin.dart';
 import 'new_order.dart';
+import 'sales_admin.dart';
 import 'common.dart';
 import '../theme.dart';
 
@@ -44,7 +46,7 @@ class _OrderFlowState extends State<OrderFlow> {
         final pages = <(String, IconData, Widget Function())>[
           ('طلب جديد', Icons.add_shopping_cart, () => NewOrderTab(repo: repo, tenantId: tenantId, hasRecipes: widget.hasRecipes, onCreated: reload, menuStamp: menuStamp)),
           ('التحضير', Icons.soup_kitchen_outlined, () => PrepTab(repo: repo, orders: orders, onChanged: reload)),
-          ('الكاشير', Icons.point_of_sale, () => CashierTab(repo: repo, orders: orders, onChanged: reload)),
+          ('الكاشير', Icons.point_of_sale, () => CashierTab(repo: repo, tenantId: tenantId, orders: orders, onChanged: reload)),
           ('التقرير', Icons.bar_chart, () => ReportTab(repo: repo, tenantId: tenantId, refreshKey: orders.length)),
           if (widget.canManageMenu) ('القائمة', Icons.restaurant_menu, () => CatalogAdmin(repo: repo, tenantId: tenantId, hasInventory: widget.hasInventory, hasRecipes: widget.hasRecipes)),
           ('حسابي', Icons.person_outline, () => widget.account),
@@ -235,45 +237,89 @@ class PrepTab extends StatelessWidget {
 
 /// Records money collected OUTSIDE the app (cash drawer, card terminal). Nothing is charged from here.
 class CashierTab extends StatelessWidget {
-  const CashierTab({super.key, required this.repo, required this.orders, required this.onChanged});
+  const CashierTab({super.key, required this.repo, required this.tenantId, required this.orders, required this.onChanged});
   final Repo repo;
+  final String tenantId;
   final List<Rec> orders;
   final VoidCallback onChanged;
 
   Future<void> _record(BuildContext c, Rec o, String method) async {
-    final cash = method == 'cash';
-    final ok = await showModalBottomSheet<bool>(
+    final total = o['total'] as num;
+    final base = (o['due'] as num?) ?? total;
+    var pct = 0;
+    var reason = 'عميل دائم';
+    var split = false;
+    final cashCtl = TextEditingController();
+    final res = await showModalBottomSheet<bool>(
       context: c,
+      isScrollControlled: true,
       sheetAnimationStyle: const AnimationStyle(duration: Duration(milliseconds: 340), reverseDuration: Duration(milliseconds: 220), curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Center(child: Container(width: 64, height: 64, decoration: BoxDecoration(color: Ds.primarySoft, borderRadius: BorderRadius.circular(22)), child: Icon(cash ? Icons.payments_outlined : Icons.credit_card, color: Ds.primary, size: 30))),
-            const SizedBox(height: 14),
-            Text('تسجيل تحصيل ${money(o['total'] as num)} ج ${cash ? 'نقدًا' : 'بالبطاقة'}؟', textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, height: 1.5)),
-            const SizedBox(height: 8),
-            Text(cash
-                ? 'الطلب رقم ${o['number']}. سجّل ده بعد ما تستلم الفلوس فعلًا.'
-                : 'الطلب رقم ${o['number']}. سجّل ده بعد ما ماكينة البطاقة تأكد العملية. التطبيق مبيسحبش من أي بطاقة.', textAlign: TextAlign.center, style: const TextStyle(color: Ds.muted, height: 1.6)),
-            const SizedBox(height: 20),
-            FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56), backgroundColor: Ds.success), onPressed: () => Navigator.pop(ctx, true), child: const Text('تم الاستلام')),
-            const SizedBox(height: 8),
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
-          ]),
-        ),
-      ),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+        final disc = discountFor(total, pct);
+        final due = pct == 0 ? base : amountDue(total, disc);
+        final sp = split ? splitOf(due, num.tryParse(cashCtl.text.trim())) : null;
+        final canConfirm = !split || sp != null;
+        Widget chip(String label, bool on, VoidCallback f) => ChoiceChip(label: Text(label), selected: on, labelStyle: TextStyle(fontWeight: FontWeight.w600, color: on ? Colors.white : Ds.ink), onSelected: (_) => f());
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(22, 0, 22, 18 + MediaQuery.of(ctx).viewInsets.bottom),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('تسجيل تحصيل ${money(due)} ج ${split ? 'مقسّمة' : method == 'cash' ? 'نقدًا' : 'بالبطاقة'}؟', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.5)),
+              Text('الطلب رقم ${o['number']}', textAlign: TextAlign.center, style: const TextStyle(color: Ds.muted)),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(color: Ds.bg, borderRadius: BorderRadius.circular(16)),
+                child: Row(children: [
+                  const Text('المطلوب', style: TextStyle(color: Ds.muted, fontWeight: FontWeight.w600)),
+                  const SizedBox(width: 8),
+                  Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: FittedBox(fit: BoxFit.scaleDown, child: Text('${money(due)} ج', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: Ds.ink))))),
+                ]),
+              ),
+              const SizedBox(height: 12),
+              const Text('خصم', style: TextStyle(color: Ds.muted, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, children: [for (final p in const [0, 5, 10, 15]) chip(p == 0 ? 'بدون' : '$p%', pct == p, () => set(() => pct = p))]),
+              if (pct > 0) ...[
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 6, children: [for (final r in const ['عميل دائم', 'عرض', 'تعويض', 'موظف']) chip(r, reason == r, () => set(() => reason = r))]),
+                Padding(padding: const EdgeInsets.only(top: 6), child: Text('خصم ${money(disc)} ج. الكاشير له حد أقصى بيحدده المالك.', style: const TextStyle(color: Ds.muted, fontSize: 12.5))),
+              ],
+              const SizedBox(height: 4),
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('تقسيم الدفع (نقدي + بطاقة)', style: TextStyle(fontWeight: FontWeight.w600)), value: split, onChanged: (v) => set(() => split = v)),
+              if (split) ...[
+                TextField(controller: cashCtl, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => set(() {}), decoration: const InputDecoration(labelText: 'المبلغ النقدي')),
+                Padding(padding: const EdgeInsets.only(top: 8), child: Text(sp == null ? 'اكتب مبلغ نقدي أقل من المطلوب. الباقي بالبطاقة.' : 'نقدًا ${money(sp.cash)} ج + بطاقة ${money(sp.card)} ج', style: TextStyle(color: sp == null ? Ds.muted : Ds.ink, fontWeight: FontWeight.w600))),
+              ] else
+                Text(method == 'cash' ? 'سجّل ده بعد ما تستلم الفلوس فعلًا.' : 'سجّل ده بعد ما ماكينة البطاقة تأكد العملية. التطبيق مبيسحبش من أي بطاقة.', style: const TextStyle(color: Ds.muted, height: 1.6)),
+              const SizedBox(height: 16),
+              FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56), backgroundColor: Ds.success), onPressed: canConfirm ? () => Navigator.pop(ctx, true) : null, child: const Text('تم الاستلام')),
+              const SizedBox(height: 6),
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+            ]),
+          ),
+        );
+      }),
     );
-    if (ok == true && c.mounted) {
-      await guarded(c, () => repo.payOrder(o['id'] as String, method), () { onChanged(); if (c.mounted) showSuccessCheck(c, label: 'تم التحصيل'); });
+    if (res == true && c.mounted) {
+      final sp = split ? splitOf(pct == 0 ? base : amountDue(total, discountFor(total, pct)), num.tryParse(cashCtl.text.trim())) : null;
+      await guarded(c, () async {
+        if (pct > 0) await repo.applyDiscount(o['id'] as String, 'percent', pct, reason);
+        if (sp != null) {
+          await repo.paySplit(o['id'] as String, [{'method': 'cash', 'amount': sp.cash}, {'method': 'card', 'amount': sp.card}]);
+        } else {
+          await repo.payOrder(o['id'] as String, method);
+        }
+      }, () { onChanged(); if (c.mounted) showSuccessCheck(c, label: 'تم التحصيل'); });
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final unpaid = orders.where((o) => o['paid_at'] == null).toList();
-    final sum = unpaid.fold<num>(0, (a, o) => a + (o['total'] as num));
+    final sum = unpaid.fold<num>(0, (a, o) => a + ((o['due'] ?? o['total']) as num));
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
+      _ShiftBar(repo: repo, tenantId: tenantId),
       const Notice('الكاشير بيسجّل التحصيل بس. الفلوس بتتحصّل نقدًا أو على ماكينة البطاقة برّه التطبيق.'),
       if (unpaid.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [const Text('مستني تحصيل', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)), const SizedBox(width: 8), Expanded(child: Text('${unpaid.length} طلب • ${money(sum)} ج', textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Ds.muted, fontWeight: FontWeight.w600)))])),
       if (unpaid.isEmpty) const Padding(padding: EdgeInsets.only(top: 40), child: Empty('مفيش طلبات مستنية تحصيل', icon: Icons.receipt_long_outlined)),
@@ -290,7 +336,7 @@ class CashierTab extends StatelessWidget {
             Container(
               margin: const EdgeInsets.symmetric(vertical: 8), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(color: Ds.bg, borderRadius: BorderRadius.circular(16)),
-              child: Row(children: [const Text('المطلوب', style: TextStyle(color: Ds.muted, fontWeight: FontWeight.w600)), const SizedBox(width: 8), Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: FittedBox(fit: BoxFit.scaleDown, child: Text('${money(o['total'] as num)} ج', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: Ds.ink)))))]),
+              child: Row(children: [const Text('المطلوب', style: TextStyle(color: Ds.muted, fontWeight: FontWeight.w600)), const SizedBox(width: 8), Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: FittedBox(fit: BoxFit.scaleDown, child: Text('${money(((o['due'] ?? o['total']) as num))} ج', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: Ds.ink)))))]),
             ),
             Row(children: [
               Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: Ds.ink), onPressed: () => _record(context, o, 'cash'), icon: const Icon(Icons.payments_outlined), label: const Text('نقدًا'))),
@@ -320,9 +366,11 @@ class _ReportTabState extends State<ReportTab> {
   DateTime? day;
   DateTime? serverToday;
   late Future<Rec> f = _fetch();
+  Rec? flow;
 
   Future<Rec> _fetch() async {
     final r = await widget.repo.dailyReport(widget.tenantId, day);
+    try { flow = await widget.repo.reportV2(widget.tenantId, day); } catch (_) { flow = null; }
     final d = DateTime.parse(r['day'] as String);
     if (day == null) serverToday = d;
     return r;
@@ -437,6 +485,15 @@ class _ReportTabState extends State<ReportTab> {
                   ]),
                 ]),
               )),
+              if (flow != null) MoneyFlowCard(v: flow!),
+              if (r.containsKey('costed_count')) Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Row(children: [
+                  Expanded(child: OutlinedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => RefundPage(repo: widget.repo, tenantId: widget.tenantId))).then((_) => _load()), icon: const Icon(Icons.undo), label: const Text('مرتجع'))),
+                  const SizedBox(width: 10),
+                  Expanded(child: OutlinedButton.icon(onPressed: () => showSalesSettings(context, widget.repo, widget.tenantId), icon: const Icon(Icons.tune), label: const Text('إعدادات المبيعات'))),
+                ]),
+              ),
               if (profitOf(r) != null) _profitCard(profitOf(r)!),
               Row(children: [
                 Expanded(child: _stat('طلبات ملغية', '${r['cancelled_count']}', icon: Icons.cancel_outlined, i: 4)),
@@ -468,4 +525,76 @@ class _ReportTabState extends State<ReportTab> {
           },
         ),
       ]);
+}
+
+
+/// Cash drawer shift: open with the starting cash, close with the counted cash. Money still moves outside the app.
+class _ShiftBar extends StatefulWidget {
+  const _ShiftBar({required this.repo, required this.tenantId});
+  final Repo repo;
+  final String tenantId;
+  @override
+  State<_ShiftBar> createState() => _ShiftBarState();
+}
+
+class _ShiftBarState extends State<_ShiftBar> {
+  late Future<Rec?> f = widget.repo.currentShift(widget.tenantId);
+  void _reload() => setState(() { f = widget.repo.currentShift(widget.tenantId); });
+
+  Future<num?> _askAmount(String title, String label, String cta) async {
+    final ctl = TextEditingController();
+    final v = await showDialog<num>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(controller: ctl, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: label)),
+        actions: [
+          FilledButton(onPressed: () { final n = num.tryParse(ctl.text.trim()); if (n != null && n >= 0) Navigator.pop(ctx, n); }, child: Text(cta)),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+        ],
+      ),
+    );
+    return v;
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Rec?>(
+        future: f,
+        builder: (c, snap) {
+          if (snap.connectionState != ConnectionState.done) return const SizedBox.shrink();
+          final sh = snap.data;
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: Ds.card, borderRadius: BorderRadius.circular(Ds.rCard), boxShadow: Ds.e1),
+            child: Row(children: [
+              Container(width: 40, height: 40, decoration: BoxDecoration(color: sh == null ? Ds.bg : Ds.successSoft, borderRadius: BorderRadius.circular(14)), child: Icon(Icons.lock_clock, color: sh == null ? Ds.muted : Ds.success)),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(sh == null ? 'مفيش وردية مفتوحة' : 'وردية مفتوحة', style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(sh == null ? 'افتح وردية عشان تقارن النقدية في آخر اليوم' : 'رصيد البداية ${money(sh['opening_cash'] as num)} ج', style: const TextStyle(color: Ds.muted, fontSize: 12.5)),
+              ])),
+              const SizedBox(width: 8),
+              sh == null
+                  ? FilledButton(onPressed: () async {
+                      final n = await _askAmount('فتح وردية', 'النقدية في الدُرج', 'فتح');
+                      if (n != null && context.mounted) await guarded(context, () => widget.repo.openShift(widget.tenantId, n), _reload);
+                    }, child: const Text('فتح'))
+                  : OutlinedButton(onPressed: () async {
+                      final n = await _askAmount('قفل الوردية', 'النقدية اللي عديتها', 'قفل');
+                      if (n == null || !context.mounted) return;
+                      try {
+                        final r = await widget.repo.closeShift(sh['id'] as String, n, null);
+                        _reload();
+                        if (context.mounted) {
+                          final d = r['difference'] as num;
+                          toast(context, d == 0 ? 'تم قفل الوردية. النقدية مظبوطة' : 'تم قفل الوردية. ${d < 0 ? 'عجز' : 'زيادة'} ${money(d.abs())} ج');
+                        }
+                      } catch (e) {
+                        if (context.mounted) toast(context, e is String ? e : 'تعذر تنفيذ العملية');
+                      }
+                    }, child: const Text('قفل')),
+            ]),
+          );
+        },
+      );
 }
