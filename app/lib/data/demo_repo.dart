@@ -1043,4 +1043,223 @@ class DemoRepo implements Repo {
     }
     return {'orders': list.length, 'paid': sum};
   }
+
+  final _bundles = <Rec>[];
+
+  @override
+  Future<List<Rec>> bundleComponents(String t) async => _bundles.map((b) => Map<String, dynamic>.from(b)).toList();
+
+  @override
+  Future<void> setBundle(String itemId, List<Map<String, dynamic>> components) async {
+    if (components.length > 20) throw 'تعذر تنفيذ العملية';
+    final seen = <String>{};
+    for (final c in components) {
+      final id = c['item_id'] as String, q = c['qty'];
+      if (id == itemId || !seen.add(id) || q is! num || q <= 0 || !_menu.any((m) => m['id'] == id)) throw 'تعذر تنفيذ العملية';
+      if (_bundles.any((b) => b['bundle_item_id'] == id)) throw 'الباقة مينفعش تحتوي باقة تانية';
+    }
+    if (_bundles.any((b) => b['component_item_id'] == itemId)) throw 'الصنف ده جزء من باقة تانية';
+    _bundles.removeWhere((b) => b['bundle_item_id'] == itemId);
+    for (final c in components) { _bundles.add({'bundle_item_id': itemId, 'component_item_id': c['item_id'], 'qty': c['qty']}); }
+    _bus.add(null);
+  }
+
+  final _exReturns = <Rec>[];
+
+  @override
+  Future<List<Rec>> orderLines(String orderId) async {
+    final o = _order(orderId);
+    final items = (o['order_items'] as List).cast<Rec>();
+    return [for (var i = 0; i < items.length; i++) {
+      'id': '$orderId-$i', 'name': items[i]['name'], 'qty': items[i]['qty'], 'unit_price': items[i]['unit_price'],
+      'returned': _exReturns.where((r) => r['order_item_id'] == '$orderId-$i').fold<int>(0, (a, r) => a + (r['qty'] as int)),
+    }];
+  }
+
+  @override
+  Future<Rec> exchangeOrder(String orderId, List<Map<String, dynamic>> returns, List<Map<String, dynamic>> newLines, String method, bool restock, String key) async {
+    final again = _orders.where((o) => o['client_key'] == key).toList();
+    if (again.isNotEmpty) return {'new_order': again.first['id'], 'repeat': true};
+    final o = _order(orderId);
+    if (o['paid_at'] == null) throw 'الطلب ده لسه متدفعش';
+    if (returns.isEmpty) throw 'تعذر تنفيذ العملية';
+    final lines = await orderLines(orderId);
+    num sum = 0;
+    for (final r in returns) {
+      final l = lines.where((x) => x['id'] == r['order_item_id']).toList();
+      final q = r['qty'];
+      if (l.isEmpty || q is! int || q < 1 || (l.first['returned'] as int) + q > (l.first['qty'] as int)) throw 'المرتجع أكبر من الكمية المباعة';
+      sum += (l.first['unit_price'] as num) * q;
+    }
+    final due = (o['total'] as num) - ((o['discount_amount'] as num?) ?? 0);
+    var val = due == 0 ? 0 : (sum * due / (o['total'] as num));
+    final left = due - ((o['refunded_total'] as num?) ?? 0);
+    if (val > left) val = left;
+    String? nid;
+    if (newLines.isNotEmpty) {
+      final nw = await createOrder('demo', o['table_label'] as String?, 'تبديل عن طلب ${o['number']}', newLines, key);
+      nid = nw['id'] as String;
+      _order(nid)['exchange_of'] = orderId;
+    }
+    if (val > 0) o['refunded_total'] = ((o['refunded_total'] as num?) ?? 0) + val;
+    for (final r in returns) { _exReturns.add({'order_item_id': r['order_item_id'], 'qty': r['qty']}); }
+    _bus.add(null);
+    return {'new_order': nid, 'refunded': val, 'repeat': false};
+  }
+
+  final _pins = <String, String>{};
+  int _pinFails = 0;
+  final _approvals = <String, Rec>{};
+
+  @override
+  Future<void> setMyPin(String t, String pin) async {
+    if (!RegExp(r'^[0-9]{4,6}$').hasMatch(pin)) throw 'الرقم السري لازم يكون من 4 لـ 6 أرقام';
+    _pins['demo-manager'] = pin;
+    _bus.add(null);
+  }
+
+  @override
+  Future<bool> hasMyPin(String t) async => _pins.containsKey('demo-manager');
+
+  @override
+  Future<List<Rec>> listApprovers(String t) async => _pins.isEmpty ? [] : [{'user_id': 'demo-manager', 'label': 'المدير', 'role': 'manager'}];
+
+  @override
+  Future<Rec> requestApproval(String orderId, String action, String approverId, String pin) async {
+    if (!_pins.containsKey(approverId)) return {'ok': false, 'reason': 'no_pin'};
+    if (_pinFails >= 5) return {'ok': false, 'reason': 'locked'};
+    if (_pins[approverId] != pin) { _pinFails++; return {'ok': false, 'reason': _pinFails >= 5 ? 'locked' : 'wrong_pin'}; }
+    _pinFails = 0;
+    final id = 'ap${_approvals.length + 1}';
+    _approvals[id] = {'order': orderId, 'action': action, 'used': false};
+    return {'ok': true, 'approval': id};
+  }
+
+  void _use(String ap, String order, String action) {
+    final a = _approvals[ap];
+    if (a == null || a['order'] != order || a['action'] != action || a['used'] == true) throw 'الموافقة انتهت أو اتستخدمت. اطلب موافقة جديدة';
+    a['used'] = true;
+  }
+
+  @override
+  Future<Rec> applyDiscountApproved(String id, String kind, num value, String reason, String approval) async {
+    final o = _order(id);
+    if (o['paid_at'] != null) throw 'الطلب ده اتسجل له تحصيل';
+    if (value <= 0 || (kind == 'percent' && value > 100) || reason.trim().isEmpty) throw 'قيمة الخصم غير صالحة';
+    final total = o['total'] as num;
+    final amt = kind == 'percent' ? discountFor(total, value) : value;
+    if (amt > total) throw 'قيمة الخصم غير صالحة';
+    _use(approval, id, 'discount');
+    o['discount_amount'] = amt;
+    o['discount_reason'] = reason;
+    o['due'] = total - amt;
+    _bus.add(null);
+    return {'discount': amt, 'payable': total - amt};
+  }
+
+  @override
+  Future<Rec> refundOrderApproved(String id, num amount, String method, String reason, bool restock, String approval) async {
+    _use(approval, id, 'refund');
+    return refundOrder(id, amount, method, reason, restock);
+  }
+
+  /// Demo hook: pretend the network is down for the next calls.
+  bool offline = false;
+  final _short = <Rec>[];
+
+  @override
+  Future<Rec> replayOffline(String t, String? table, String? note, List<Map<String, dynamic>> lines, String key, DateTime takenAt) async {
+    if (offline) throw kNetworkDown;
+    final again = _orders.where((o) => o['client_key'] == key).toList();
+    if (again.isNotEmpty) return {'id': again.first['id'], 'number': again.first['number'], 'repeat': true, 'shortfalls': 0};
+    final r = await createOrder(t, table, note, lines, key);
+    _bus.add(null);
+    return {'id': r['id'], 'number': r['number'], 'repeat': false, 'shortfalls': 0};
+  }
+
+  @override
+  Future<List<Rec>> openShortfalls(String t) async => _short.where((s) => s['resolved'] != true).toList();
+
+  @override
+  Future<void> resolveShortfall(String id) async {
+    for (final s in _short) { if (s['id'] == id) s['resolved'] = true; }
+  }
+
+  final _branches = <Rec>[
+    {'id': 'b1', 'name': 'الفرع الرئيسي', 'is_default': true},
+  ];
+  final _batches = <Rec>[];
+  final _siblings = <String, String>{};
+
+  @override
+  Future<List<Rec>> branches(String t) async => _branches.map((b) => Map<String, dynamic>.from(b)).toList();
+
+  @override
+  Future<String> createBranch(String t, String name) async {
+    final n = name.trim();
+    if (n.isEmpty || n.length > 60) throw 'اسم غير صالح';
+    if (_branches.any((b) => b['name'] == n)) throw 'اسم الفرع مستخدم قبل كده';
+    final id = 'b${_branches.length + 1}';
+    _branches.add({'id': id, 'name': n, 'is_default': false});
+    return id;
+  }
+
+  final _transferKeys = <String, Rec>{};
+
+  @override
+  Future<Rec> transferStock(String materialId, String toBranchId, num qty, String? note, String key) async {
+    final seen = _transferKeys[key];
+    if (seen != null) return {...seen, 'repeat': true};
+    final m = _mats.firstWhere((x) => x['id'] == materialId);
+    if (qty <= 0) throw 'الكمية غير صالحة';
+    if (qty > (m['stock'] as num)) throw 'الكمية أكبر من الرصيد الحالي';
+    final branch = _branches.firstWhere((b) => b['id'] == toBranchId);
+    if ((m['branch_id'] ?? 'b1') == toBranchId) throw 'التحويل لازم يكون لفرع تاني ولنفس وحدة القياس';
+    final sibKey = '$materialId|$toBranchId';
+    var sib = _siblings[sibKey];
+    if (sib == null) {
+      sib = 'r${_mats.length + 1}';
+      _siblings[sibKey] = sib;
+      _mats.add({'id': sib, 'name': '${m['name']} (${branch['name']})', 'unit': m['unit'], 'stock': 0, 'min_stock': 0, 'active': true, 'branch_id': toBranchId});
+    }
+    _move(materialId, -qty, 'adjust', null, 'transfer');
+    _move(sib, qty, 'adjust', null, 'transfer');
+    _bus.add(null);
+    return _transferKeys[key] = {'id': 'x${_transferKeys.length + 1}', 'repeat': false};
+  }
+
+  @override
+  Future<String> addBatch(String materialId, num qty, DateTime? expiresOn, String? note) async {
+    if (qty <= 0) throw 'الكمية غير صالحة';
+    _move(materialId, qty, 'purchase', null, 'batch');
+    final id = 'bt${_batches.length + 1}';
+    _batches.add({'id': id, 'raw_material_id': materialId, 'qty_remaining': qty, 'expires_on': expiresOn?.toIso8601String().substring(0, 10)});
+    _bus.add(null);
+    return id;
+  }
+
+  @override
+  Future<List<Rec>> expiringBatches(String t, int days) async {
+    final limit = DateTime.now().add(Duration(days: days));
+    final out = <Rec>[];
+    for (final b in _batches.where((b) => b['expires_on'] != null && (b['qty_remaining'] as num) > 0)) {
+      final d = DateTime.parse('${b['expires_on']}');
+      if (d.isAfter(limit)) continue;
+      final m = _mats.firstWhere((x) => x['id'] == b['raw_material_id']);
+      out.add({'id': b['id'], 'raw_material_id': m['id'], 'material': m['name'], 'unit': m['unit'], 'qty_remaining': b['qty_remaining'], 'expires_on': b['expires_on'], 'expired': d.isBefore(DateTime.now().subtract(const Duration(days: 1)))});
+    }
+    out.sort((a, b) => '${a['expires_on']}'.compareTo('${b['expires_on']}'));
+    return out;
+  }
+
+  @override
+  Future<num> writeOffBatch(String id) async {
+    final i = _batches.indexWhere((b) => b['id'] == id);
+    final q = _batches[i]['qty_remaining'] as num;
+    if (q <= 0) return 0;
+    _batches[i] = {..._batches[i], 'qty_remaining': 0};
+    _move('${_batches[i]['raw_material_id']}', -q, 'adjust', null, 'waste:منتهي الصلاحية');
+    _bus.add(null);
+    return q;
+  }
 }

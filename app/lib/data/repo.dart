@@ -224,4 +224,51 @@ abstract class Repo {
   Future<Rec> tipReport(String tenantId);
   /// Pays every unpaid order of one table with one method, all or nothing. Returns {orders, paid}.
   Future<Rec> payTable(String tenantId, String table, String method);
+
+  // bundles / combos and exchanges (need the bundles / exchanges features on)
+  /// Every bundle part of the tenant: {bundle_item_id, component_item_id, qty}.
+  Future<List<Rec>> bundleComponents(String tenantId);
+  /// Owner / manager: replaces the parts of one bundle. Empty list makes it a normal item again.
+  Future<void> setBundle(String itemId, List<Map<String, dynamic>> components);
+  /// Lines of one order with how many of each were already returned: {id, name, qty, unit_price, returned}.
+  Future<List<Rec>> orderLines(String orderId);
+  /// Owner / manager: returns [returns] ({order_item_id, qty}), refunds their paid share, opens a linked new sale from [newLines].
+  Future<Rec> exchangeOrder(String orderId, List<Map<String, dynamic>> returns, List<Map<String, dynamic>> newLines, String method, bool restock, String key);
+
+  // staff PIN and manager approval (need the pin feature on)
+  /// Sets the signed-in person's own PIN (4 to 6 digits). Only a hash is stored.
+  Future<void> setMyPin(String tenantId, String pin);
+  Future<bool> hasMyPin(String tenantId);
+  /// Owners and managers who have a PIN: {user_id, label, role}.
+  Future<List<Rec>> listApprovers(String tenantId);
+  /// Asks [approverId] to approve [action] ('discount' or 'refund') on one order with their PIN.
+  /// Returns {ok: true, approval} or {ok: false, reason: wrong_pin | locked | no_pin}.
+  Future<Rec> requestApproval(String orderId, String action, String approverId, String pin);
+  Future<Rec> applyDiscountApproved(String orderId, String kind, num value, String reason, String approval);
+  Future<Rec> refundOrderApproved(String orderId, num amount, String method, String reason, bool restock, String approval);
+
+  // offline cashier queue (needs the offline feature on)
+  /// Sends one order taken offline. Same [key] again returns the same order. Stock that turned out short goes
+  /// negative and is listed for review. Returns {id, number, repeat, shortfalls}.
+  Future<Rec> replayOffline(String tenantId, String? table, String? note, List<Map<String, dynamic>> lines, String key, DateTime takenAt);
+  /// Owner / manager: {id, order_number, material, unit, needed, had} for stock that went negative from offline orders.
+  Future<List<Rec>> openShortfalls(String tenantId);
+  Future<void> resolveShortfall(String id);
+
+  // branches, transfers, batches (need the transfers / batches features on)
+  /// Active branches: id, name, is_default.
+  Future<List<Rec>> branches(String tenantId);
+  Future<String> createBranch(String tenantId, String name);
+  /// Sends [qty] of [materialId] to another branch (the same material is created there on first use). Same [key] sends once.
+  Future<Rec> transferStock(String materialId, String toBranchId, num qty, String? note, String key);
+  /// Adds stock as a batch with an optional expiry date.
+  Future<String> addBatch(String materialId, num qty, DateTime? expiresOn, String? note);
+  /// Batches left that expire within [days] (or already did): id, material, unit, qty_remaining, expires_on, expired.
+  Future<List<Rec>> expiringBatches(String tenantId, int days);
+  /// Takes what is left of a batch out of stock as expired wastage. Returns the quantity.
+  Future<num> writeOffBatch(String batchId);
 }
+
+/// What a failed call says when nothing is known about its result (network down, timeout, expired session).
+/// The offline queue keys on this exact text.
+const kNetworkDown = 'تعذر الاتصال. اتأكد من الإنترنت وحاول تاني';

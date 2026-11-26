@@ -252,6 +252,10 @@ class SupabaseRepo implements Repo {
   // ---- daily flow. Writes are server functions; their errors are mapped to Arabic messages.
   static const _orderErrors = {
     'feature is off': 'الميزة دي مقفولة من إعدادات المميزات',
+    'invalid transfer': 'التحويل لازم يكون لفرع تاني ولنفس وحدة القياس',
+    'branch name already used': 'اسم الفرع مستخدم قبل كده',
+    'too many branches': 'وصلت للحد الأقصى من الفروع',
+    'invalid date': 'تاريخ الصلاحية غير صالح',
     'insufficient stock': 'الكمية أكبر من الرصيد الحالي',
     'stocktake already posted': 'الجرد اتسجل قبل كده',
     'already received': 'الأمر اتستلم قبل كده',
@@ -279,6 +283,8 @@ class SupabaseRepo implements Repo {
     'unknown raw material': 'مادة خام غير موجودة في نشاطك',
     'not allowed': 'غير مسموح أو الحساب موقوف',
     'discount above your limit': 'الخصم أعلى من الحد المسموح لك. اطلب من المدير',
+    'approval is not valid': 'الموافقة انتهت أو اتستخدمت. اطلب موافقة جديدة',
+    'invalid pin': 'الرقم السري لازم يكون من 4 لـ 6 أرقام',
     'discount reason required': 'اكتب سبب الخصم',
     'invalid discount': 'قيمة الخصم غير صالحة',
     'promotion not available': 'العرض ده مش متاح دلوقتي',
@@ -311,7 +317,7 @@ class SupabaseRepo implements Repo {
       throw _orderErrors[msg] ?? 'تعذر تنفيذ العملية';
     } on Exception {
       // network down, timeout, expired session: nothing is known about the result, so say so
-      throw 'تعذر الاتصال. اتأكد من الإنترنت وحاول تاني';
+      throw kNetworkDown;
     }
   }
 
@@ -521,7 +527,7 @@ class SupabaseRepo implements Repo {
 
   @override
   Future<List<Rec>> materials(String t) async =>
-      _l(await _c.from('raw_materials').select('id,name,unit,stock,min_stock,active,kind,product_id').eq('tenant_id', t).order('name'));
+      _l(await _c.from('raw_materials').select('id,name,unit,stock,min_stock,active,kind,product_id,branch_id').eq('tenant_id', t).order('name'));
 
   @override
   Future<String> saveMaterial(String t, String? id, String name, String unit, num minStock, bool active) async {
@@ -791,4 +797,83 @@ class SupabaseRepo implements Repo {
   @override
   Future<Rec> payTable(String t, String table, String method) => _order(() async =>
       Map<String, dynamic>.from(await _c.rpc('pay_table', params: {'p_tenant': t, 'p_table': table, 'p_method': method}) as Map));
+
+  @override
+  Future<List<Rec>> bundleComponents(String t) async =>
+      _l(await _c.from('bundle_components').select('bundle_item_id,component_item_id,qty').eq('tenant_id', t));
+
+  @override
+  Future<void> setBundle(String itemId, List<Map<String, dynamic>> components) =>
+      _order(() => _c.rpc('set_bundle', params: {'p_item': itemId, 'p_components': components}));
+
+  @override
+  Future<List<Rec>> orderLines(String orderId) async {
+    final rows = _l(await _c.from('order_items').select('id,name,qty,unit_price').eq('order_id', orderId).order('created_at'));
+    final ret = _l(await _c.from('exchange_returns').select('order_item_id,qty').eq('order_id', orderId));
+    for (final r in rows) { r['returned'] = ret.where((x) => x['order_item_id'] == r['id']).fold<int>(0, (a, x) => a + (x['qty'] as int)); }
+    return rows;
+  }
+
+  @override
+  Future<Rec> exchangeOrder(String orderId, List<Map<String, dynamic>> returns, List<Map<String, dynamic>> newLines, String method, bool restock, String key) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('exchange_order', params: {'p_order': orderId, 'p_returns': returns, 'p_new_lines': newLines, 'p_method': method, 'p_restock': restock, 'p_key': key}) as Map));
+
+  @override
+  Future<void> setMyPin(String t, String pin) => _order(() => _c.rpc('set_my_pin', params: {'p_tenant': t, 'p_pin': pin}));
+
+  @override
+  Future<bool> hasMyPin(String t) async => (await _c.rpc('has_my_pin', params: {'p_tenant': t})) == true;
+
+  @override
+  Future<List<Rec>> listApprovers(String t) async => _l(await _c.rpc('list_approvers', params: {'p_tenant': t}));
+
+  @override
+  Future<Rec> requestApproval(String orderId, String action, String approverId, String pin) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('request_approval', params: {'p_order': orderId, 'p_action': action, 'p_approver': approverId, 'p_pin': pin}) as Map));
+
+  @override
+  Future<Rec> applyDiscountApproved(String id, String kind, num value, String reason, String approval) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('apply_discount_approved', params: {'p_order': id, 'p_kind': kind, 'p_value': value, 'p_reason': reason, 'p_approval': approval}) as Map));
+
+  @override
+  Future<Rec> refundOrderApproved(String id, num amount, String method, String reason, bool restock, String approval) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('refund_order_approved', params: {'p_order': id, 'p_amount': amount, 'p_method': method, 'p_reason': reason, 'p_restock': restock, 'p_approval': approval}) as Map));
+
+  @override
+  Future<Rec> replayOffline(String t, String? table, String? note, List<Map<String, dynamic>> lines, String key, DateTime takenAt) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('replay_offline_order', params: {'p_tenant': t, 'p_table': table, 'p_note': note, 'p_lines': lines, 'p_key': key, 'p_taken_at': takenAt.toUtc().toIso8601String()}) as Map));
+
+  @override
+  Future<List<Rec>> openShortfalls(String t) async => _l(await _c.rpc('open_shortfalls', params: {'p_tenant': t}));
+
+  @override
+  Future<void> resolveShortfall(String id) => _order(() => _c.rpc('resolve_shortfall', params: {'p_id': id}));
+
+  @override
+  Future<List<Rec>> branches(String t) async =>
+      _l(await _c.from('branches').select('id,name,is_default').eq('tenant_id', t).eq('active', true).order('created_at'));
+
+  @override
+  Future<String> createBranch(String t, String name) =>
+      _order(() async => '${await _c.rpc('create_branch', params: {'p_tenant': t, 'p_name': name})}');
+
+  @override
+  Future<Rec> transferStock(String materialId, String toBranchId, num qty, String? note, String key) => _order(() async {
+        final to = await _c.rpc('branch_material', params: {'p_material': materialId, 'p_branch': toBranchId});
+        return Map<String, dynamic>.from(await _c.rpc('transfer_stock', params: {'p_from': materialId, 'p_to': to, 'p_qty': qty, 'p_note': note, 'p_key': key}) as Map);
+      });
+
+  @override
+  Future<String> addBatch(String materialId, num qty, DateTime? expiresOn, String? note) => _order(() async => '${await _c.rpc('add_batch', params: {
+        'p_material': materialId,
+        'p_qty': qty,
+        'p_expires_on': expiresOn == null ? null : '${expiresOn.year.toString().padLeft(4, '0')}-${expiresOn.month.toString().padLeft(2, '0')}-${expiresOn.day.toString().padLeft(2, '0')}',
+        'p_note': note,
+      })}');
+
+  @override
+  Future<List<Rec>> expiringBatches(String t, int days) async => _l(await _c.rpc('expiring_batches', params: {'p_tenant': t, 'p_days': days}));
+
+  @override
+  Future<num> writeOffBatch(String id) => _order(() async => (await _c.rpc('write_off_batch', params: {'p_batch': id})) as num);
 }
