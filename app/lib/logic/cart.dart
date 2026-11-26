@@ -39,6 +39,17 @@ class Cart {
 
   void clear() => _qty.clear();
 
+  /// For holding a cart: the lines as plain data, and the way back. Restoring adds to what is there, within the limits.
+  List<Map<String, dynamic>> snapshot() => [for (final e in _qty.entries) {'k': e.key, 'qty': e.value}];
+  void restore(List<dynamic> lines) {
+    for (final l in lines) {
+      final m = l as Map;
+      final k = '${m['k']}';
+      final q = (m['qty'] as num).toInt();
+      for (var i = 0; i < q; i++) { if (!add(k)) break; }
+    }
+  }
+
   /// Drops lines whose menu item is no longer available (deleted or switched off).
   /// A line with add-ons stays while its base line (item or item|variant) is available and every add-on still exists.
   void retainOnly(Set<String> available) => _qty.removeWhere((id, _) => !available.contains(baseKey(id)) || modsOf(id).any((m) => !modPrice.containsKey(m)));
