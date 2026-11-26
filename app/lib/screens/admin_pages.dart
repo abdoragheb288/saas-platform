@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import 'common.dart';
+import '../theme.dart';
 import 'ticket_thread.dart';
 
 class OverviewPage extends StatelessWidget {
@@ -14,27 +15,27 @@ class OverviewPage extends StatelessWidget {
           final narrow = MediaQuery.of(c).size.width < 600;
           Widget card(String t, String v, IconData i, Color col) => SizedBox(
                 width: narrow ? MediaQuery.of(c).size.width - 40 : 220,
-                child: Card(child: Padding(padding: const EdgeInsets.all(18), child: Row(children: [
+                child: Reveal(child: Card(child: Padding(padding: const EdgeInsets.all(18), child: Row(children: [
                   CircleAvatar(backgroundColor: col.withValues(alpha: .12), child: Icon(i, color: col)),
                   const SizedBox(width: 14),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(v, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)), Text(t, style: const TextStyle(color: Colors.grey))])),
-                ]))),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(v, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)), Text(t, style: const TextStyle(color: Ds.muted))])),
+                ])))),
               );
           return ListView(padding: const EdgeInsets.all(20), children: [
             Text('نظرة عامة', style: Theme.of(c).textTheme.headlineSmall),
             const SizedBox(height: 16),
             if (me.can('customers.view')) ...[AccountsCard(repo: repo, me: me), const SizedBox(height: 16)],
             Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.start, children: [
-              card('إجمالي العملاء', '${s['tenants']}', Icons.storefront, Colors.teal),
-              card('عملاء نشطين', '${s['active']}', Icons.check_circle_outline, Colors.green),
-              card('موقوفين', '${s['suspended']}', Icons.block, Colors.red),
-              card('فترة تجريبية', '${s['trial']}', Icons.hourglass_bottom, Colors.orange),
-              if (me.can('subscriptions.view')) card('اشتراكات مدفوعة', '${s['paying']}', Icons.payments_outlined, Colors.blue),
-              if (me.can('subscriptions.view')) card('إيراد شهري (جنيه)', '${s['mrr']}', Icons.trending_up, Colors.indigo),
-              if (me.can('support.view')) card('تذاكر دعم مفتوحة', '${s['open_tickets']}', Icons.support_agent, Colors.deepOrange),
+              card('إجمالي العملاء', '${s['tenants']}', Icons.storefront, Ds.primary),
+              card('عملاء نشطين', '${s['active']}', Icons.check_circle_outline, Ds.success),
+              card('موقوفين', '${s['suspended']}', Icons.block, Ds.danger),
+              card('فترة تجريبية', '${s['trial']}', Icons.hourglass_bottom, Ds.warn),
+              if (me.can('subscriptions.view')) card('اشتراكات مدفوعة', '${s['paying']}', Icons.payments_outlined, Ds.info),
+              if (me.can('subscriptions.view')) card('إيراد شهري (جنيه)', '${s['mrr']}', Icons.trending_up, Ds.info),
+              if (me.can('support.view')) card('تذاكر دعم مفتوحة', '${s['open_tickets']}', Icons.support_agent, Ds.warn),
             ]),
             const SizedBox(height: 12),
-            const Text('الإيراد محسوب من أسعار الباقات المبدئية للاختبار فقط.', style: TextStyle(color: Colors.grey, fontSize: 12)),
+            const Text('الإيراد محسوب من أسعار الباقات المبدئية للاختبار فقط.', style: TextStyle(color: Ds.muted, fontSize: 12)),
           ]);
         },
       );
@@ -110,14 +111,14 @@ class PlansPage extends StatelessWidget {
             if (me.can('plans.edit')) FilledButton.icon(onPressed: () => _edit(c, null, reload), icon: const Icon(Icons.add), label: const Text('باقة جديدة')),
           ]),
           const SizedBox(height: 4),
-          const Text('كل الأسعار مبدئية للاختبار وليست عرض بيع.', style: TextStyle(color: Colors.orange)),
+          const Text('كل الأسعار مبدئية للاختبار وليست عرض بيع.', style: TextStyle(color: Ds.warn)),
           const SizedBox(height: 12),
           Wrap(spacing: 12, runSpacing: 12, children: [for (final p in plans) SizedBox(width: 300, child: Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [Expanded(child: Text('${p['name']}', style: Theme.of(c).textTheme.titleLarge)), if (p['active'] != true) const StatusChip('canceled')]),
             Text('${p['price_egp']} جنيه / شهر', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Text('الوحدات: ${(p['modules'] as List).map((m) => _moduleLabels[m] ?? m).join('، ')}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-            Text('الحدود: ${(p['limits'] as Map).entries.map((e) => '${e.key}=${e.value}').join('، ')}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            Text('الوحدات: ${(p['modules'] as List).map((m) => _moduleLabels[m] ?? m).join('، ')}', style: const TextStyle(fontSize: 12, color: Ds.muted)),
+            Text('الحدود: ${(p['limits'] as Map).entries.map((e) => '${e.key}=${e.value}').join('، ')}', style: const TextStyle(fontSize: 12, color: Ds.muted)),
             if (me.can('plans.edit')) Align(alignment: AlignmentDirectional.centerEnd, child: TextButton(onPressed: () => _edit(c, p, reload), child: const Text('تعديل'))),
           ]))))]),
         ]),
@@ -141,7 +142,7 @@ class PlansPage extends StatelessWidget {
         TextField(controller: limits, maxLines: 3, decoration: const InputDecoration(labelText: 'الحدود، سطر لكل حد مثل users=5')),
         for (final m in _moduleLabels.entries) CheckboxListTile(dense: true, value: mods.contains(m.key), title: Text(m.value), onChanged: (v) => set(() => v! ? mods.add(m.key) : mods.remove(m.key))),
         SwitchListTile(dense: true, value: active, title: const Text('الباقة متاحة للعملاء الجدد'), onChanged: (v) => set(() => active = v)),
-        if (err != null) Text(err!, style: const TextStyle(color: Colors.red)),
+        if (err != null) Text(err!, style: const TextStyle(color: Ds.danger)),
       ]))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
@@ -192,7 +193,7 @@ class _TicketsPageState extends State<TicketsPage> {
           if (all.isEmpty) return const Empty('لا توجد تذاكر دعم');
           return ListView(padding: const EdgeInsets.all(20), children: [
             Text('الدعم', style: Theme.of(c).textTheme.headlineSmall),
-            const Text('تتحدث القائمة والمحادثات لحظيا بدون تحديث الصفحة.', style: TextStyle(color: Colors.grey, fontSize: 12)),
+            const Text('تتحدث القائمة والمحادثات لحظيا بدون تحديث الصفحة.', style: TextStyle(color: Ds.muted, fontSize: 12)),
             const SizedBox(height: 8),
             Wrap(spacing: 8, children: [
               for (final f in const {'all': 'الكل', 'mine': 'تذاكري', 'unassigned': 'غير معيّنة'}.entries)
@@ -242,7 +243,7 @@ class AuditPage extends StatelessWidget {
         future: repo.audit,
         builder: (c, a, _) => ListView(padding: const EdgeInsets.all(20), children: [
           Text('سجل العمليات الإدارية', style: Theme.of(c).textTheme.headlineSmall),
-          const Text('كل تغيير مسجل باسم من قام به ولا يمكن تعديله أو حذفه.', style: TextStyle(color: Colors.grey)),
+          const Text('كل تغيير مسجل باسم من قام به ولا يمكن تعديله أو حذفه.', style: TextStyle(color: Ds.muted)),
           const SizedBox(height: 12),
           Card(child: Column(children: [for (final x in a) ListTile(dense: true,
             leading: const Icon(Icons.history, size: 18),
@@ -291,7 +292,7 @@ class AccountsCard extends StatelessWidget {
               const SizedBox(width: 8),
               if (pending.isNotEmpty) UnreadBadge(pending.length),
             ])),
-            if (pending.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد طلبات بانتظار التفعيل', style: TextStyle(color: Colors.grey))),
+            if (pending.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد طلبات بانتظار التفعيل', style: TextStyle(color: Ds.muted))),
             for (final a in pending) row(a),
             if (others.isNotEmpty) ExpansionTile(title: Text('كل الحسابات (${others.length})'), children: [for (final a in others) row(a)]),
           ])));
@@ -311,13 +312,13 @@ class ReportsPage extends StatelessWidget {
           Widget block(String title, Map data, {String Function(String)? label}) => SizedBox(width: 300, child: Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(title, style: Theme.of(c).textTheme.titleMedium),
                 const SizedBox(height: 8),
-                if (data.isEmpty) const Text('لا بيانات', style: TextStyle(color: Colors.grey)),
+                if (data.isEmpty) const Text('لا بيانات', style: TextStyle(color: Ds.muted)),
                 for (final e in data.entries) Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Row(children: [Expanded(child: Text(label == null ? statusAr('${e.key}') : label('${e.key}'))), Text('${e.value}', style: const TextStyle(fontWeight: FontWeight.bold))])),
               ]))));
           String acc(String k) => const {'pending': 'بانتظار التفعيل', 'approved': 'مفعّل', 'rejected': 'محظور'}[k] ?? k;
           return ListView(padding: const EdgeInsets.all(20), children: [
             Text('التقارير', style: Theme.of(c).textTheme.headlineSmall),
-            const Text('ملخص تجميعي بدون بيانات عملاء فردية. الإيراد محسوب من أسعار الباقات المبدئية للاختبار.', style: TextStyle(color: Colors.grey, fontSize: 12)),
+            const Text('ملخص تجميعي بدون بيانات عملاء فردية. الإيراد محسوب من أسعار الباقات المبدئية للاختبار.', style: TextStyle(color: Ds.muted, fontSize: 12)),
             const SizedBox(height: 12),
             Wrap(spacing: 12, runSpacing: 12, children: [
               block('العملاء حسب الحالة', m('tenants_by_status')),

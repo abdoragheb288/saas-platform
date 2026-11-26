@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import 'common.dart';
+import '../theme.dart';
 import 'order_flow.dart';
 import 'ticket_thread.dart';
 
@@ -29,20 +30,31 @@ class TenantHome extends StatelessWidget {
             final hasInventory = mods.any((m) => m['module_code'] == 'inventory' && m['enabled'] == true);
             final hasRecipes = hasInventory && mods.any((m) => m['module_code'] == 'recipes' && m['enabled'] == true);
             final account = ListView(padding: const EdgeInsets.all(20), children: [
-              Text('${t['name']}', style: Theme.of(c).textTheme.headlineSmall),
-              const SizedBox(height: 6),
-              Row(children: [StatusChip(t['status']), const SizedBox(width: 8), Text('الباقة: ${(sub?['plans'] as Map?)?['name'] ?? '-'}'), const SizedBox(width: 8), StatusChip(sub?['status'])]),
-              if (t['status'] == 'suspended') const Padding(padding: EdgeInsets.only(top: 12), child: Text('الحساب موقوف. تواصل مع الدعم.', style: TextStyle(color: Colors.red))),
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Ds.primary, Ds.primaryDark]), borderRadius: BorderRadius.circular(Ds.rCard + 4)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${t['name']}', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    Container(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)), child: StatusChip(t['status'])),
+                    Text('الباقة: ${(sub?['plans'] as Map?)?['name'] ?? '-'}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                    Container(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)), child: StatusChip(sub?['status'])),
+                  ]),
+                ]),
+              ),
+              if (t['status'] == 'suspended') const Padding(padding: EdgeInsets.only(top: 12), child: Notice('الحساب موقوف. تواصل مع الدعم.', kind: 'danger')),
+              const SizedBox(height: 4),
               const SizedBox(height: 20),
               Text('الوحدات', style: Theme.of(c).textTheme.titleMedium),
               const SizedBox(height: 8),
               Wrap(spacing: 10, runSpacing: 10, children: [
                 for (final m in _moduleNames.entries)
                   (m.key == 'inventory' || m.key == 'cashier' || (m.key == 'recipes' && hasRecipes))
-                      ? Chip(avatar: const Icon(Icons.check_circle, size: 16, color: Colors.green), label: Text('${m.value} (متاح)'))
-                      : Chip(avatar: const Icon(Icons.lock_clock, size: 16), label: Text('${m.value} (غير متاح بعد)', style: const TextStyle(color: Colors.grey))),
+                      ? Chip(backgroundColor: Ds.successSoft, side: BorderSide.none, avatar: const Icon(Icons.check_circle, size: 16, color: Ds.success), label: Text('${m.value} (متاح)', style: const TextStyle(color: Ds.success, fontWeight: FontWeight.w700)))
+                      : Chip(avatar: const Icon(Icons.lock_clock, size: 16), label: Text('${m.value} (غير متاح بعد)', style: const TextStyle(color: Ds.muted))),
               ]),
-              const Padding(padding: EdgeInsets.only(top: 6), child: Text('المتاح في هذه النسخة التجريبية: التصنيفات والمنتجات، المواد الخام وحركة المخزون (والوصفات لو باقتك فيها وحدة الوصفات)، مسار الطلب والتحضير والكاشير وتقرير اليوم. باقي الوحدات لم تُبنَ بعد.', style: TextStyle(color: Colors.grey, fontSize: 12))),
+              const Padding(padding: EdgeInsets.only(top: 6), child: Text('المتاح في هذه النسخة التجريبية: التصنيفات والمنتجات، المواد الخام وحركة المخزون (والوصفات لو باقتك فيها وحدة الوصفات)، مسار الطلب والتحضير والكاشير وتقرير اليوم. باقي الوحدات لم تُبنَ بعد.', style: TextStyle(color: Ds.muted, fontSize: 12))),
               const SizedBox(height: 24),
               if (t['status'] == 'active' && !(hasCashier && hasInventory)) ItemsCard(repo: repo, tenantId: t['id']),
               const SizedBox(height: 16),
@@ -91,7 +103,7 @@ class ItemsCard extends StatelessWidget {
         future: () => repo.items(tenantId),
         builder: (c, items, reload) => Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [Expanded(child: Text('أصناف المخزون', style: Theme.of(c).textTheme.titleMedium)), FilledButton.icon(onPressed: () => _add(c, reload), icon: const Icon(Icons.add), label: const Text('صنف'))]),
-          if (items.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد أصناف بعد', style: TextStyle(color: Colors.grey))),
+          if (items.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد أصناف بعد', style: TextStyle(color: Ds.muted))),
           for (final i in items) ListTile(dense: true, title: Text('${i['name']}'), trailing: Text('${i['qty']} ${i['unit'] ?? ''}')),
         ]))),
       );
@@ -123,7 +135,7 @@ class TicketsCard extends StatelessWidget {
           final unread = d[1] as Map<String, int>;
           return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [Expanded(child: Text('الدعم الفني', style: Theme.of(c).textTheme.titleMedium)), OutlinedButton.icon(onPressed: () => _new(c, reload), icon: const Icon(Icons.add), label: const Text('تذكرة جديدة'))]),
-          if (tk.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد تذاكر', style: TextStyle(color: Colors.grey))),
+          if (tk.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد تذاكر', style: TextStyle(color: Ds.muted))),
           if (tk.isNotEmpty) Builder(builder: (_) { autoOpenTicket(c, repo, tk.first, staff: false, canReply: true); return const SizedBox.shrink(); }),
           for (final x in tk) ListTile(dense: true, title: Text('${x['subject']}'), leading: StatusChip(x['status']),
               trailing: (unread[x['id']] ?? 0) > 0 ? UnreadBadge(unread[x['id']]!) : null,

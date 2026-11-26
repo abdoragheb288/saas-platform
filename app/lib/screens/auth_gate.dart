@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import '../theme.dart';
 import '../data/repo.dart';
 import 'admin_shell.dart';
 import 'tenant_home.dart';
@@ -94,24 +95,37 @@ class _LoginScreenState extends State<LoginScreen> {
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
-            child: Card(
-              margin: const EdgeInsets.all(24),
-              child: Padding(
-                padding: const EdgeInsets.all(28),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Reveal(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Center(child: Container(
+                  width: 72, height: 72,
+                  decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Ds.primary, Ds.primaryDark]), borderRadius: BorderRadius.circular(22), boxShadow: [BoxShadow(color: Ds.primary.withValues(alpha: .3), blurRadius: 18, offset: const Offset(0, 8))]),
+                  child: const Icon(Icons.local_cafe_rounded, color: Colors.white, size: 36),
+                )),
+                const SizedBox(height: 14),
+                const Text('منصة الإدارة', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Ds.primaryDark)),
+                const Text('الطلبات والكاشير والمخزون في مكان واحد', textAlign: TextAlign.center, style: TextStyle(color: Ds.muted, height: 1.6)),
+                const SizedBox(height: 18),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                padding: const EdgeInsets.all(20),
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text(signup ? 'إنشاء حساب' : 'تسجيل الدخول', style: Theme.of(context).textTheme.headlineSmall, textAlign: TextAlign.center),
-                  if (widget.repo.isDemo) const Padding(padding: EdgeInsets.only(top: 8), child: Text('وضع المعاينة: بيانات تجريبية بدون سيرفر', textAlign: TextAlign.center, style: TextStyle(color: Colors.orange))),
-                  const SizedBox(height: 20),
-                  if (signup) ...[TextField(controller: name, decoration: const InputDecoration(labelText: 'الاسم', border: OutlineInputBorder())), const SizedBox(height: 12)],
-                  TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد الإلكتروني', border: OutlineInputBorder())),
+                  Text(signup ? 'إنشاء حساب' : 'تسجيل الدخول', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800), textAlign: TextAlign.center),
+                  if (widget.repo.isDemo) const Padding(padding: EdgeInsets.only(top: 8), child: Notice('وضع المعاينة: بيانات تجريبية بدون سيرفر', kind: 'warn')),
+                  const SizedBox(height: 16),
+                  if (signup) ...[TextField(controller: name, decoration: const InputDecoration(labelText: 'الاسم', prefixIcon: Icon(Icons.person_outline))), const SizedBox(height: 12)],
+                  TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد الإلكتروني', prefixIcon: Icon(Icons.mail_outline))),
                   const SizedBox(height: 12),
-                  TextField(controller: pass, obscureText: true, onSubmitted: (_) => _go(), decoration: const InputDecoration(labelText: 'كلمة المرور', border: OutlineInputBorder())),
-                  if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: const TextStyle(color: Colors.red))),
+                  TextField(controller: pass, obscureText: true, onSubmitted: (_) => _go(), decoration: const InputDecoration(labelText: 'كلمة المرور', prefixIcon: Icon(Icons.lock_outline))),
+                  if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Notice(err!, kind: err!.startsWith('تم') ? 'success' : 'danger')),
                   const SizedBox(height: 20),
                   FilledButton(onPressed: busy ? null : _go, child: Text(signup ? 'إنشاء الحساب' : 'دخول')),
                   TextButton(onPressed: () => setState(() => signup = !signup), child: Text(signup ? 'عندي حساب' : 'حساب جديد')),
                 ]),
-              ),
+              )),
+              ])),
             ),
           ),
         ),
@@ -148,11 +162,11 @@ class _PendingScreenState extends State<PendingScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('حسابك'), actions: [IconButton(onPressed: widget.onSignOut, icon: const Icon(Icons.logout), tooltip: 'خروج')]),
         body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Card(margin: const EdgeInsets.all(24), child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(widget.rejected ? Icons.block : Icons.hourglass_top, size: 44, color: widget.rejected ? Colors.red : Colors.orange),
+          Icon(widget.rejected ? Icons.block : Icons.hourglass_top, size: 44, color: widget.rejected ? Ds.danger : Ds.warn),
           const SizedBox(height: 12),
           Text(widget.rejected ? 'تعذر تفعيل هذا الحساب' : 'حسابك بانتظار التفعيل', style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
           const SizedBox(height: 8),
-          Text(widget.rejected ? 'تواصل مع إدارة المنصة.' : 'تمت إضافة طلبك لإدارة المنصة. ستفتح لك الصفحة تلقائيا بمجرد التفعيل، بدون أي رسالة بريد.', textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)),
+          Text(widget.rejected ? 'تواصل مع إدارة المنصة.' : 'تمت إضافة طلبك لإدارة المنصة. ستفتح لك الصفحة تلقائيا بمجرد التفعيل، بدون أي رسالة بريد.', textAlign: TextAlign.center, style: const TextStyle(color: Ds.muted)),
           const SizedBox(height: 16),
           OutlinedButton(onPressed: widget.onRefresh, child: const Text('تحديث')),
         ])))))

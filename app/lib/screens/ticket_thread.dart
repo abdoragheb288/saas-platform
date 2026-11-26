@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import 'common.dart';
+import '../theme.dart';
 
 /// Conversation on one support ticket. Staff can also add internal notes (hidden from the tenant by RLS).
 Future<void> showTicketThread(BuildContext context, Repo repo, Rec ticket, {required bool staff, required bool canReply}) {
@@ -82,17 +83,17 @@ class _ThreadState extends State<_Thread> {
             padding: const EdgeInsets.all(10),
             constraints: const BoxConstraints(maxWidth: 320),
             decoration: BoxDecoration(
-              color: x['internal'] == true ? Colors.amber.shade100 : (x['from_staff'] == true ? Colors.teal.shade50 : Colors.grey.shade200),
+              color: x['internal'] == true ? Ds.warnSoft : (x['from_staff'] == true ? Ds.primarySoft : Ds.alt),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
                 '${x['author_name'] ?? (x['from_staff'] == true ? 'الدعم' : 'العميل')}${x['from_staff'] == true ? ' (الدعم)' : ''}',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.black54),
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Ds.muted),
               ),
-              if (x['internal'] == true) const Text('ملاحظة داخلية (لا يراها العميل)', style: TextStyle(fontSize: 11, color: Colors.orange)),
+              if (x['internal'] == true) const Text('ملاحظة داخلية (لا يراها العميل)', style: TextStyle(fontSize: 11, color: Ds.warn)),
               Text('${x['body']}'),
-              Text(_time(x['created_at']), style: const TextStyle(fontSize: 10, color: Colors.black38)),
+              Text(_time(x['created_at']), style: const TextStyle(fontSize: 10, color: Ds.muted)),
             ]),
           ),
         ),

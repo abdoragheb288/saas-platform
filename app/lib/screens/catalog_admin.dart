@@ -3,6 +3,7 @@ import '../data/repo.dart';
 import '../logic/cart.dart';
 import '../logic/catalog.dart';
 import 'common.dart';
+import '../theme.dart';
 
 /// Owner / manager screen: products grouped by category, categories, raw materials and stock.
 /// Raw materials and recipes need the inventory module; without it only products and categories show.
@@ -47,9 +48,9 @@ class _CatalogAdminState extends State<CatalogAdmin> {
                 child: SegmentedButton<int>(
                   showSelectedIcon: false,
                   segments: [
-                    const ButtonSegment(value: 0, label: Text('المنتجات')),
-                    const ButtonSegment(value: 1, label: Text('التصنيفات')),
-                    if (widget.hasInventory) ButtonSegment(value: 2, label: Text(low > 0 ? 'المواد الخام ($low)' : 'المواد الخام')),
+                    const ButtonSegment(value: 0, label: _SegLabel('المنتجات')),
+                    const ButtonSegment(value: 1, label: _SegLabel('التصنيفات')),
+                    if (widget.hasInventory) ButtonSegment(value: 2, label: _SegLabel(low > 0 ? 'المواد الخام ($low)' : 'المواد الخام')),
                   ],
                   selected: {seg},
                   onSelectionChanged: (v) => setState(() => seg = v.first),
@@ -106,7 +107,7 @@ class _ProductsViewState extends State<_ProductsView> {
         const SizedBox(width: 8),
         FilledButton.icon(onPressed: () => _edit(null), icon: const Icon(Icons.add), label: const Text('منتج')),
       ]),
-      const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('تغيير السعر مبيأثرش على الطلبات القديمة. المنتج المتوقف بيختفي من شاشة الطلب.', style: TextStyle(color: Color(0xFF5F6368), fontSize: 12))),
+      const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('تغيير السعر مبيأثرش على الطلبات القديمة. المنتج المتوقف بيختفي من شاشة الطلب.', style: TextStyle(color: Ds.muted, fontSize: 12))),
       if (d.menu.isEmpty) const Empty('لسه مفيش منتجات. ابدأ بإضافة تصنيفات من تبويب «التصنيفات» ثم أضف المنتجات.'),
       for (final sec in sections) ...[
         Padding(
@@ -114,7 +115,7 @@ class _ProductsViewState extends State<_ProductsView> {
           child: Row(children: [
             Text(sec.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             const SizedBox(width: 8),
-            Text('${sec.items.length}', style: const TextStyle(color: Color(0xFF5F6368), fontSize: 12)),
+            Text('${sec.items.length}', style: const TextStyle(color: Ds.muted, fontSize: 12)),
             const SizedBox(width: 10),
             const Expanded(child: Divider()),
           ]),
@@ -123,11 +124,11 @@ class _ProductsViewState extends State<_ProductsView> {
           Card(
             margin: const EdgeInsets.only(bottom: 6),
             child: ListTile(
-              title: Text('${m['name']}', style: TextStyle(color: m['active'] == true ? null : Color(0xFF5F6368))),
+              title: Text('${m['name']}', style: TextStyle(color: m['active'] == true ? null : Ds.muted)),
               subtitle: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 Text('${money(m['price'] as num)} ج'),
                 if (widget.hasRecipes) ..._recipeInfo(m['id'] as String, d.recipes, matsById),
-                if (m['active'] != true) const Text('متوقف', style: TextStyle(color: Colors.red, fontSize: 12)),
+                if (m['active'] != true) const Text('متوقف', style: TextStyle(color: Ds.danger, fontSize: 12)),
               ]),
               trailing: const Icon(Icons.edit_outlined),
               onTap: () => _edit(m),
@@ -140,10 +141,10 @@ class _ProductsViewState extends State<_ProductsView> {
 
   List<Widget> _recipeInfo(String id, List<Rec> recipes, Map<String, Rec> mats) {
     final n = recipes.where((r) => r['menu_item_id'] == id).length;
-    if (n == 0) return [const Text('بدون وصفة', style: TextStyle(color: Color(0xFF5F6368), fontSize: 12))];
+    if (n == 0) return [const Text('بدون وصفة', style: TextStyle(color: Ds.muted, fontSize: 12))];
     return [
-      Text(n == 1 ? 'مكوّن واحد' : n == 2 ? 'مكوّنان' : n <= 10 ? '$n مكوّنات' : '$n مكوّن', style: const TextStyle(color: Color(0xFF5F6368), fontSize: 12)),
-      if (hasShortage(id, recipes, mats)) Text('مخزون ناقص', style: TextStyle(color: Colors.orange.shade800, fontSize: 12, fontWeight: FontWeight.w600)),
+      Text(n == 1 ? 'مكوّن واحد' : n == 2 ? 'مكوّنان' : n <= 10 ? '$n مكوّنات' : '$n مكوّن', style: const TextStyle(color: Ds.muted, fontSize: 12)),
+      if (hasShortage(id, recipes, mats)) Text('مخزون ناقص', style: TextStyle(color: Ds.warn, fontSize: 12, fontWeight: FontWeight.w600)),
     ];
   }
 }
@@ -258,10 +259,10 @@ class _ProductEditorState extends State<_ProductEditor> {
           Text('الوصفة (المكوّنات)', style: Theme.of(context).textTheme.titleMedium),
           const Padding(
             padding: EdgeInsets.only(top: 4, bottom: 10),
-            child: Text('الكمية لكل وحدة واحدة من المنتج. بتتخصم من المخزون لما التحضير يبدأ. لو رصيد أي مكوّن مش كفاية، بدء التحضير بيتمنع لحد ما تزوّد الرصيد.', style: TextStyle(color: Color(0xFF5F6368), fontSize: 12)),
+            child: Text('الكمية لكل وحدة واحدة من المنتج. بتتخصم من المخزون لما التحضير يبدأ. لو رصيد أي مكوّن مش كفاية، بدء التحضير بيتمنع لحد ما تزوّد الرصيد.', style: TextStyle(color: Ds.muted, fontSize: 12)),
           ),
           if (widget.data.mats.isEmpty)
-            const Text('لسه مفيش مواد خام. ضيفها من تبويب «المواد الخام» الأول، وبعدين ارجع هنا.', style: TextStyle(color: Colors.deepOrange)),
+            const Text('لسه مفيش مواد خام. ضيفها من تبويب «المواد الخام» الأول، وبعدين ارجع هنا.', style: TextStyle(color: Ds.warn)),
           for (var i = 0; i < lines.length; i++)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -291,7 +292,7 @@ class _ProductEditorState extends State<_ProductEditor> {
           if (widget.data.mats.isNotEmpty)
             Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(onPressed: lines.length >= 40 ? null : () => setState(() => lines.add(_Line(null, ''))), icon: const Icon(Icons.add), label: const Text('إضافة مكوّن'))),
         ],
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: const TextStyle(color: Colors.red))),
+        if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: const TextStyle(color: Ds.danger))),
         const SizedBox(height: 20),
         FilledButton(
           onPressed: busy ? null : _save,
@@ -322,7 +323,7 @@ class _CategoriesView extends StatelessWidget {
           title: Text(cat == null ? 'تصنيف جديد' : 'تعديل التصنيف'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(controller: name, maxLength: 60, autofocus: true, decoration: const InputDecoration(labelText: 'اسم التصنيف', counterText: '')),
-            if (err != null) Text(err!, style: const TextStyle(color: Colors.red)),
+            if (err != null) Text(err!, style: const TextStyle(color: Ds.danger)),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
@@ -363,7 +364,7 @@ class _CategoriesView extends StatelessWidget {
           Expanded(child: Text('التصنيفات', style: Theme.of(context).textTheme.titleMedium)),
           FilledButton.icon(onPressed: () => _edit(context, null), icon: const Icon(Icons.add), label: const Text('تصنيف')),
         ]),
-        const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('التصنيفات بتقسّم شاشة الطلب وقائمة المنتجات (مثلًا: مشروبات ساخنة، مخبوزات).', style: TextStyle(color: Color(0xFF5F6368), fontSize: 12))),
+        const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('التصنيفات بتقسّم شاشة الطلب وقائمة المنتجات (مثلًا: مشروبات ساخنة، مخبوزات).', style: TextStyle(color: Ds.muted, fontSize: 12))),
         if (data.cats.isEmpty) const Empty('لسه مفيش تصنيفات'),
         for (final c in data.cats)
           Card(
@@ -410,7 +411,7 @@ class _MaterialsView extends StatelessWidget {
               ),
               TextField(controller: open, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'الرصيد الحالي (اختياري) بال${unitNames[unit]}')),
               TextField(controller: minS, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'حد التنبيه بال${unitNames[unit]}')),
-              if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: Colors.red))),
+              if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: Ds.danger))),
             ]),
           ),
           actions: [
@@ -456,16 +457,17 @@ class _MaterialsView extends StatelessWidget {
         Expanded(child: Text('المواد الخام', style: Theme.of(context).textTheme.titleMedium)),
         FilledButton.icon(onPressed: () => _newMaterial(context), icon: const Icon(Icons.add), label: const Text('مادة خام')),
       ]),
-      const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('سجّل الاستلام والجرد من هنا. الرصيد بيتخصم تلقائيًا عند بدء تحضير الطلب (لو الوصفات مفعّلة في باقتك)، ومبيرجعش لو الطلب اتلغى بعد بدء التحضير.', style: TextStyle(color: Color(0xFF5F6368), fontSize: 12))),
+      const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('سجّل الاستلام والجرد من هنا. الرصيد بيتخصم تلقائيًا عند بدء تحضير الطلب (لو الوصفات مفعّلة في باقتك)، ومبيرجعش لو الطلب اتلغى بعد بدء التحضير.', style: TextStyle(color: Ds.muted, fontSize: 12))),
       if (low.isNotEmpty)
         Card(
-          color: Colors.orange.withValues(alpha: .12),
+          color: Ds.warnSoft,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ds.rCard), side: BorderSide(color: Ds.warn.withValues(alpha: .3))),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Row(children: [
-              Icon(Icons.warning_amber_rounded, color: Colors.orange.shade800),
+              const Icon(Icons.warning_amber_rounded, color: Ds.warn),
               const SizedBox(width: 10),
-              Expanded(child: Text('${low.length} مادة وصلت لحد التنبيه أو أقل: ${low.take(3).map((m) => m['name']).join('، ')}${low.length > 3 ? '...' : ''}')),
+              Expanded(child: Text('${low.length} مادة وصلت لحد التنبيه أو أقل: ${low.take(3).map((m) => m['name']).join('، ')}${low.length > 3 ? '...' : ''}', style: const TextStyle(color: Ds.warn, fontWeight: FontWeight.w700, height: 1.5))),
             ]),
           ),
         ),
@@ -474,7 +476,7 @@ class _MaterialsView extends StatelessWidget {
         Card(
           margin: const EdgeInsets.only(bottom: 6),
           child: ListTile(
-            title: Text('${m['name']}', style: TextStyle(color: m['active'] == true ? null : Color(0xFF5F6368))),
+            title: Text('${m['name']}', style: TextStyle(color: m['active'] == true ? null : Ds.muted)),
             subtitle: Text('حد التنبيه ${stockText(m['min_stock'] as num, m['unit'] as String)}${m['active'] == true ? '' : '  •  متوقفة'}'),
             trailing: _StockBadge(m),
             onTap: () => _openMaterial(context, m),
@@ -499,7 +501,7 @@ class _StockBadge extends StatelessWidget {
     final s = m['stock'] as num;
     final empty = s <= 0;
     final low = isLow(m);
-    final color = empty ? Colors.red.shade700 : low ? Colors.orange.shade800 : Colors.green.shade700;
+    final color = empty ? Ds.danger : low ? Ds.warn : Ds.success;
     return Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
       Text(stockText(s, m['unit'] as String), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: color)),
       if (empty) Text('ناقص', style: TextStyle(color: color, fontSize: 11)) else if (low) Text('قليل', style: TextStyle(color: color, fontSize: 11)),
@@ -545,7 +547,7 @@ class _MaterialSheetState extends State<_MaterialSheet> {
             TextField(controller: qty, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'الكمية المستلمة', suffixText: useBig ? big!.$1 : unitNames[unit])),
             if (big != null) SwitchListTile(contentPadding: EdgeInsets.zero, value: useBig, title: Text('الكمية بال${big.$1}'), onChanged: (v) => set(() => useBig = v)),
             TextField(controller: note, maxLength: 200, decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)', counterText: '')),
-            if (err != null) Text(err!, style: const TextStyle(color: Colors.red)),
+            if (err != null) Text(err!, style: const TextStyle(color: Ds.danger)),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
@@ -576,10 +578,10 @@ class _MaterialSheetState extends State<_MaterialSheet> {
         builder: (ctx, set) => AlertDialog(
           title: Text('جرد ${m['name']}'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('الرصيد في النظام: ${stockText(m['stock'] as num, unit)}', style: const TextStyle(color: Color(0xFF5F6368))),
+            Text('الرصيد في النظام: ${stockText(m['stock'] as num, unit)}', style: const TextStyle(color: Ds.muted)),
             TextField(controller: qty, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'الكمية الفعلية الموجودة', suffixText: unitNames[unit])),
             TextField(controller: note, maxLength: 200, decoration: const InputDecoration(labelText: 'السبب (اختياري)', counterText: '')),
-            if (err != null) Text(err!, style: const TextStyle(color: Colors.red)),
+            if (err != null) Text(err!, style: const TextStyle(color: Ds.danger)),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
@@ -615,7 +617,7 @@ class _MaterialSheetState extends State<_MaterialSheet> {
             TextField(controller: name, maxLength: 80, decoration: const InputDecoration(labelText: 'الاسم', counterText: '')),
             TextField(controller: minS, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'حد التنبيه', suffixText: unitNames[m['unit']])),
             SwitchListTile(contentPadding: EdgeInsets.zero, value: active, title: const Text('مستخدمة'), onChanged: (v) => set(() => active = v)),
-            if (err != null) Text(err!, style: const TextStyle(color: Colors.red)),
+            if (err != null) Text(err!, style: const TextStyle(color: Ds.danger)),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
@@ -653,8 +655,8 @@ class _MaterialSheetState extends State<_MaterialSheet> {
               Expanded(child: Text('${m['name']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18))),
               IconButton(onPressed: _editInfo, icon: const Icon(Icons.edit_outlined), tooltip: 'تعديل'),
             ]),
-            Text(stockText(m['stock'] as num, unit), style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: (m['stock'] as num) <= 0 ? Colors.red.shade700 : isLow(m) ? Colors.orange.shade800 : null)),
-            Text('حد التنبيه ${stockText(m['min_stock'] as num, unit)}', style: const TextStyle(color: Color(0xFF5F6368))),
+            Text(stockText(m['stock'] as num, unit), style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: (m['stock'] as num) <= 0 ? Ds.danger : isLow(m) ? Ds.warn : null)),
+            Text('حد التنبيه ${stockText(m['min_stock'] as num, unit)}', style: const TextStyle(color: Ds.muted)),
             const SizedBox(height: 12),
             Row(children: [
               Expanded(child: FilledButton.icon(onPressed: _receive, icon: const Icon(Icons.add_box_outlined), label: const Text('استلام'))),
@@ -662,7 +664,7 @@ class _MaterialSheetState extends State<_MaterialSheet> {
               Expanded(child: OutlinedButton.icon(onPressed: _count, icon: const Icon(Icons.fact_check_outlined), label: const Text('جرد'))),
             ]),
             const SizedBox(height: 12),
-            const Text('آخر الحركات', style: TextStyle(color: Color(0xFF5F6368))),
+            const Text('آخر الحركات', style: TextStyle(color: Ds.muted)),
             Flexible(
               child: FutureBuilder<List<Rec>>(
                 future: movesF,
@@ -678,7 +680,7 @@ class _MaterialSheetState extends State<_MaterialSheet> {
                         contentPadding: EdgeInsets.zero,
                         title: Text('${_reasonText[x['reason']] ?? x['reason']}${(x['note'] ?? '').toString().isEmpty ? '' : '  •  ${x['note']}'}'),
                         subtitle: Text(_when(x['created_at'] as String?)),
-                        trailing: Text('${(x['delta'] as num) > 0 ? '+' : ''}${qtyText(x['delta'] as num)}', style: TextStyle(fontWeight: FontWeight.bold, color: (x['delta'] as num) > 0 ? Colors.green.shade700 : Colors.red.shade700)),
+                        trailing: Text('${(x['delta'] as num) > 0 ? '+' : ''}${qtyText(x['delta'] as num)}', style: TextStyle(fontWeight: FontWeight.bold, color: (x['delta'] as num) > 0 ? Ds.success : Ds.danger)),
                       ),
                   ]);
                 },
@@ -696,4 +698,12 @@ class _MaterialSheetState extends State<_MaterialSheet> {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${d.day}/${d.month}  ${two(d.hour)}:${two(d.minute)}';
   }
+}
+
+/// One-line segment label that shrinks instead of wrapping on 320px screens.
+class _SegLabel extends StatelessWidget {
+  const _SegLabel(this.t);
+  final String t;
+  @override
+  Widget build(BuildContext context) => FittedBox(fit: BoxFit.scaleDown, child: Text(t, maxLines: 1, softWrap: false));
 }

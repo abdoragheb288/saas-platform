@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import '../theme.dart';
 
 String statusAr(String? s) => const {
       'active': 'نشط', 'suspended': 'موقوف', 'trial': 'تجريبي', 'past_due': 'متأخر',
@@ -8,10 +9,10 @@ String statusAr(String? s) => const {
     }[s] ?? (s ?? '-');
 
 Color statusColor(String? s) => switch (s) {
-      'active' || 'closed' || 'approved' => Colors.green,
-      'trial' || 'pending' => Colors.orange,
-      'suspended' || 'past_due' || 'canceled' || 'open' || 'rejected' => Colors.red,
-      _ => Colors.grey,
+      'active' || 'closed' || 'approved' => Ds.success,
+      'trial' || 'pending' => Ds.warn,
+      'suspended' || 'past_due' || 'canceled' || 'open' || 'rejected' => Ds.danger,
+      _ => Ds.muted,
     };
 
 class StatusChip extends StatelessWidget {
@@ -23,7 +24,11 @@ class StatusChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       decoration: BoxDecoration(color: c.withValues(alpha: .12), borderRadius: BorderRadius.circular(20)),
-      child: Text(statusAr(s), softWrap: false, style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 7, height: 7, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+        const SizedBox(width: 6),
+        Text(statusAr(s), softWrap: false, style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w700)),
+      ]),
     );
   }
 }
@@ -36,7 +41,7 @@ class UnreadBadge extends StatelessWidget {
         margin: const EdgeInsetsDirectional.only(end: 6),
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         constraints: const BoxConstraints(minWidth: 22),
-        decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: Ds.danger, borderRadius: BorderRadius.circular(12)),
         child: Text(n > 99 ? '99+' : '$n', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
       );
 }
@@ -64,10 +69,11 @@ Future<void> guarded(BuildContext c, Future<void> Function() f, [VoidCallback? a
 }
 
 class Empty extends StatelessWidget {
-  const Empty(this.t, {super.key});
+  const Empty(this.t, {super.key, this.icon = Icons.inbox_outlined});
+  final IconData icon;
   final String t;
   @override
-  Widget build(BuildContext context) => Center(child: Padding(padding: const EdgeInsets.all(40), child: Text(t, style: const TextStyle(color: Colors.grey))));
+  Widget build(BuildContext context) => Center(child: Padding(padding: const EdgeInsets.all(40), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 44, color: Ds.line), const SizedBox(height: 10), Text(t, textAlign: TextAlign.center, style: const TextStyle(color: Ds.muted, height: 1.5))])));
 }
 
 /// Loads data and shows loading / error / content. With [live], reloads quietly

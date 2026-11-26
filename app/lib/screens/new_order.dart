@@ -4,6 +4,7 @@ import '../data/repo.dart';
 import '../logic/cart.dart';
 import '../logic/catalog.dart';
 import 'common.dart';
+import '../theme.dart';
 
 /// Taking an order: search, category chips, products grouped by category, and a cart that opens as a sheet.
 /// The server owns prices, numbering and stock; this screen only builds the lines.
@@ -169,23 +170,21 @@ class _NewOrderTabState extends State<NewOrderTab> {
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: query.isEmpty ? null : IconButton(icon: const Icon(Icons.close), tooltip: 'مسح البحث', onPressed: () => setState(() { search.clear(); query = ''; })),
                 isDense: true,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: const BorderSide(color: Ds.line)),
               ),
             ),
           ),
           if (d.cats.isNotEmpty)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 96),
-              child: SingleChildScrollView(
+            SizedBox(
+              height: 46,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                child: Wrap(
-                  runSpacing: 0,
-                  children: [
-                    _CatChip('الكل', categoryId == null, () => setState(() => categoryId = null)),
-                    for (final x in d.cats) _CatChip('${x['name']}', categoryId == x['id'], () => setState(() => categoryId = x['id'] as String)),
-                    if (hasOther) _CatChip('أخرى', categoryId == uncategorisedId, () => setState(() => categoryId = uncategorisedId)),
-                  ],
-                ),
+                children: [
+                  _CatChip('الكل', categoryId == null, () => setState(() => categoryId = null)),
+                  for (final x in d.cats) _CatChip('${x['name']}', categoryId == x['id'], () => setState(() => categoryId = x['id'] as String)),
+                  if (hasOther) _CatChip('أخرى', categoryId == uncategorisedId, () => setState(() => categoryId = uncategorisedId)),
+                ],
               ),
             ),
           Expanded(
@@ -202,9 +201,9 @@ class _NewOrderTabState extends State<NewOrderTab> {
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
                                 child: Row(children: [
-                                  Text(sec.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                  Text(sec.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Ds.primaryDark)),
                                   const SizedBox(width: 8),
-                                  Text('${sec.items.length}', style: const TextStyle(color: Color(0xFF5F6368), fontSize: 12)),
+                                  Text('${sec.items.length}', style: const TextStyle(color: Ds.muted, fontSize: 12)),
                                   const SizedBox(width: 10),
                                   const Expanded(child: Divider()),
                                 ]),
@@ -213,16 +212,16 @@ class _NewOrderTabState extends State<NewOrderTab> {
                           SliverPadding(
                             padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                             sliver: SliverGrid(
-                              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, mainAxisExtent: 104, crossAxisSpacing: 10, mainAxisSpacing: 10),
+                              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, mainAxisExtent: 132, crossAxisSpacing: 10, mainAxisSpacing: 10),
                               delegate: SliverChildBuilderDelegate(
                                 (_, i) {
                                   final m = sec.items[i];
                                   final id = m['id'] as String;
-                                  return _MenuTile(
+                                  return Reveal(index: i, child: _MenuTile(
                                     name: '${m['name']}', price: m['price'] as num, qty: cart.qtyOf(id),
                                     lowStock: hasShortage(id, d.recipes, d.materials),
                                     onAdd: () => _add(id), onRemove: () => _remove(id),
-                                  );
+                                  ));
                                 },
                                 childCount: sec.items.length,
                               ),
@@ -249,7 +248,7 @@ class _CatChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsetsDirectional.only(end: 8),
-        child: ChoiceChip(label: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 220), child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)), selected: selected, onSelected: (_) => onTap(), visualDensity: VisualDensity.compact),
+        child: ChoiceChip(label: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 220), child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)), selected: selected, showCheckmark: false, labelStyle: TextStyle(fontWeight: FontWeight.w700, color: selected ? Colors.white : Ds.ink), onSelected: (_) => onTap(), visualDensity: VisualDensity.compact),
       );
 }
 
@@ -263,30 +262,36 @@ class _MenuTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sel = qty > 0;
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: sel ? cs.primaryContainer : cs.surfaceContainerHighest.withValues(alpha: .5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: sel ? cs.primary : Colors.transparent, width: 1.5)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onAdd,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-            if (lowStock) Text('مخزون ناقص', style: TextStyle(color: Colors.orange.shade800, fontSize: 11, fontWeight: FontWeight.w600)),
-            const Spacer(),
-            Row(children: [
-              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('${money(price)} ج', style: TextStyle(color: cs.primary, fontWeight: FontWeight.bold)))),
+    return AnimatedContainer(
+      duration: Ds.fast,
+      curve: Curves.easeOut,
+      decoration: BoxDecoration(
+        color: sel ? Ds.primarySoft : Ds.card,
+        borderRadius: BorderRadius.circular(Ds.rCard),
+        border: Border.all(color: sel ? Ds.primary : Ds.line, width: sel ? 2 : 1),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Ds.rCard),
+          onTap: onAdd,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, height: 1.3)),
+              if (lowStock) Container(margin: const EdgeInsets.only(top: 2), padding: const EdgeInsets.symmetric(horizontal: 6), decoration: BoxDecoration(color: Ds.warnSoft, borderRadius: BorderRadius.circular(8)), child: const Text('مخزون ناقص', style: TextStyle(color: Ds.warn, fontSize: 11, fontWeight: FontWeight.w700))),
               const Spacer(),
-              if (sel) ...[
-                InkWell(onTap: onRemove, borderRadius: BorderRadius.circular(16), child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.remove_circle_outline, size: 26))),
-                SizedBox(width: 22, child: Text('$qty', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-                InkWell(onTap: onAdd, borderRadius: BorderRadius.circular(16), child: Padding(padding: const EdgeInsets.all(4), child: Icon(Icons.add_circle, size: 26, color: cs.primary))),
-              ] else
-                Icon(Icons.add_circle_outline, size: 26, color: cs.primary),
+              Row(children: [
+                Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: FittedBox(fit: BoxFit.scaleDown, child: Text('${money(price)} ج', style: const TextStyle(color: Ds.primaryDark, fontWeight: FontWeight.w800, fontSize: 16))))),
+                if (!sel) Container(width: 30, height: 30, decoration: const BoxDecoration(color: Ds.primary, shape: BoxShape.circle), child: const Icon(Icons.add, size: 20, color: Colors.white)),
+              ]),
+              if (sel) Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                InkWell(onTap: onRemove, borderRadius: BorderRadius.circular(18), child: const Padding(padding: EdgeInsets.all(3), child: Icon(Icons.remove_circle_outline, size: 30, color: Ds.primaryDark))),
+                Text('$qty', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+                InkWell(onTap: onAdd, borderRadius: BorderRadius.circular(18), child: const Padding(padding: EdgeInsets.all(3), child: Icon(Icons.add_circle, size: 30, color: Ds.primary))),
+              ]),
             ]),
-          ]),
+          ),
         ),
       ),
     );
@@ -301,8 +306,9 @@ class _CartBar extends StatelessWidget {
   final VoidCallback onOpen;
   @override
   Widget build(BuildContext context) => Material(
-        elevation: 8,
-        color: Theme.of(context).colorScheme.surface,
+        elevation: 10,
+        shadowColor: Ds.ink.withValues(alpha: .25),
+        color: Ds.card,
         child: SafeArea(
           top: false,
           child: Padding(
@@ -310,17 +316,17 @@ class _CartBar extends StatelessWidget {
             child: Row(children: [
               Expanded(
                 child: cart.isEmpty
-                    ? const Text('اضغط على المنتج لإضافته للطلب', style: TextStyle(color: Color(0xFF5F6368)))
+                    ? const Text('اضغط على المنتج لإضافته للطلب', style: TextStyle(color: Ds.muted))
                     : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                        Text('${cart.itemCount} صنف', style: const TextStyle(color: Color(0xFF5F6368), fontSize: 12)),
-                        Text('${money(cart.total(price))} ج', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
+                        Text('${cart.itemCount} صنف', style: const TextStyle(color: Ds.muted, fontSize: 12)),
+                        AnimatedSwitcher(duration: Ds.fast, transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)), child: Text('${money(cart.total(price))} ج', key: ValueKey(cart.total(price)), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Ds.primaryDark))),
                       ]),
               ),
               FilledButton.icon(
                 onPressed: cart.isEmpty || busy ? null : onOpen,
                 icon: const Icon(Icons.shopping_bag_outlined),
                 label: const Text('مراجعة الطلب'),
-                style: FilledButton.styleFrom(minimumSize: const Size(150, 48)),
+                style: FilledButton.styleFrom(minimumSize: const Size(150, 52)),
               ),
             ]),
           ),
@@ -375,9 +381,9 @@ class _CartSheet extends StatelessWidget {
               ]),
               const SizedBox(height: 12),
               Row(children: [
-                const Text('الإجمالي', style: TextStyle(color: Color(0xFF5F6368))),
+                const Text('الإجمالي', style: TextStyle(color: Ds.muted, fontWeight: FontWeight.w600)),
                 const SizedBox(width: 8),
-                Text('${money(cart.total(price))} ج', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)),
+                Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('${money(cart.total(price))} ج', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 24, color: Ds.primaryDark)))),
               ]),
               const SizedBox(height: 10),
               FilledButton.icon(

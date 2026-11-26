@@ -4,6 +4,7 @@ import '../logic/cart.dart';
 import 'catalog_admin.dart';
 import 'new_order.dart';
 import 'common.dart';
+import '../theme.dart';
 
 /// Daily flow for a restaurant or cafe: take the order, prepare it, collect payment, read the day.
 /// The server owns prices, numbering and status rules; this screen only drives it.
@@ -50,9 +51,12 @@ class _OrderFlowState extends State<OrderFlow> {
         final badges = {1: newCount, 2: unpaidCount};
         return Column(children: [
           Expanded(
-            child: IndexedStack(index: index, children: [
-              for (var i = 0; i < pages.length; i++) visited.contains(i) ? pages[i].$3() : const SizedBox.shrink(),
-            ]),
+            child: TabFade(
+              trigger: index,
+              child: IndexedStack(index: index, children: [
+                for (var i = 0; i < pages.length; i++) visited.contains(i) ? pages[i].$3() : const SizedBox.shrink(),
+              ]),
+            ),
           ),
           NavigationBar(
             selectedIndex: index,
@@ -65,7 +69,7 @@ class _OrderFlowState extends State<OrderFlow> {
             destinations: [
               for (var i = 0; i < pages.length; i++)
                 NavigationDestination(
-                  icon: _Badged(count: badges[i] ?? 0, color: i == 1 ? Colors.orange : Colors.green, child: Icon(pages[i].$2)),
+                  icon: _Badged(count: badges[i] ?? 0, color: i == 1 ? Ds.accent : Ds.danger, child: Icon(pages[i].$2)),
                   label: pages[i].$1,
                 ),
             ],
@@ -96,21 +100,24 @@ String _ago(String? iso) {
 
 const _statusLabel = {'new': 'جديد', 'preparing': 'بيتحضّر', 'ready': 'جاهز', 'served': 'اتسلّم'};
 
-Widget _chip(String text, Color color) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(color: color.withValues(alpha: .12), borderRadius: BorderRadius.circular(10)),
-      child: Text(text, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+Widget _chip(String text, Color color) => AnimatedContainer(
+      duration: Ds.fast,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(color: color.withValues(alpha: .13), borderRadius: BorderRadius.circular(20)),
+      child: Text(text, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
     );
 
+Color _statusTone(String? s) => switch (s) { 'new' => Ds.info, 'preparing' => Ds.warn, 'ready' => Ds.success, _ => Ds.muted };
+
 Widget _payChip(Rec o) => o['paid_at'] == null
-    ? _chip('لم يُحصَّل', Colors.red.shade700)
-    : _chip(o['payment_method'] == 'card' ? 'اتحصّل بالبطاقة' : 'اتحصّل نقدًا', Colors.green.shade700);
+    ? _chip('لم يُحصَّل', Ds.danger)
+    : _chip(o['payment_method'] == 'card' ? 'اتحصّل بالبطاقة' : 'اتحصّل نقدًا', Ds.success);
 
 Widget _orderHeader(Rec o, {Widget? trailing}) => Row(children: [
-      CircleAvatar(radius: 18, child: Text('${o['number']}', style: const TextStyle(fontWeight: FontWeight.bold))),
+      CircleAvatar(radius: 19, backgroundColor: Ds.primarySoft, foregroundColor: Ds.primaryDark, child: FittedBox(child: Padding(padding: const EdgeInsets.all(4), child: Text('${o['number']}', style: const TextStyle(fontWeight: FontWeight.w800))))),
       const SizedBox(width: 10),
       Expanded(child: Text(((o['table_label'] ?? '') as String).isEmpty ? 'بدون طاولة' : '${o['table_label']}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16))),
-      Text(_ago(o['created_at'] as String?), style: const TextStyle(color: Colors.grey, fontSize: 12)),
+      Text(_ago(o['created_at'] as String?), style: const TextStyle(color: Ds.muted, fontSize: 12)),
       ?trailing,
     ]);
 
@@ -118,7 +125,7 @@ Widget _orderLines(Rec o) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         for (final i in (o['order_items'] as List)) Text('${i['qty']} × ${i['name']}', style: const TextStyle(fontSize: 15)),
-        if (((o['note'] ?? '') as String).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('ملاحظة: ${o['note']}', style: const TextStyle(color: Colors.deepOrange))),
+        if (((o['note'] ?? '') as String).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('ملاحظة: ${o['note']}', style: const TextStyle(color: Ds.warn))),
       ]),
     );
 
@@ -151,22 +158,23 @@ class PrepTab extends StatelessWidget {
     if (list.isEmpty) return const Empty('مفيش طلبات محتاجة تحضير أو تسليم دلوقتي');
     return ListView(padding: const EdgeInsets.all(12), children: [
       for (final o in list)
-        Card(
-          color: o['status'] == 'preparing' ? Colors.orange.withValues(alpha: .08) : o['status'] == 'ready' ? Colors.green.withValues(alpha: .08) : null,
-          child: Padding(
+        Reveal(index: list.indexOf(o), child: Card(
+          clipBehavior: Clip.antiAlias,
+          child: Container(
+            decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(color: _statusTone(o['status'] as String?), width: 5))),
             padding: const EdgeInsets.all(12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _orderHeader(o, trailing: o['paid_at'] != null ? null : IconButton(onPressed: () => _cancelOrder(context, repo, o, onChanged), icon: const Icon(Icons.close), tooltip: 'إلغاء الطلب')),
-              Row(children: [_chip(_statusLabel[o['status']] ?? '', Colors.blueGrey), const SizedBox(width: 6), _payChip(o)]),
+              Row(children: [_chip(_statusLabel[o['status']] ?? '', _statusTone(o['status'] as String?)), const SizedBox(width: 6), _payChip(o)]),
               _orderLines(o),
               FilledButton(
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: o['status'] == 'new' ? null : Colors.green),
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: o['status'] == 'new' ? null : Ds.success),
                 onPressed: () => guarded(context, () => repo.setOrderStatus(o['id'] as String, _next[o['status']]!.$1), onChanged),
                 child: Text(_next[o['status']]!.$2),
               ),
             ]),
           ),
-        ),
+        )),
     ]);
   }
 }
@@ -199,7 +207,7 @@ class CashierTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final unpaid = orders.where((o) => o['paid_at'] == null).toList();
     return ListView(padding: const EdgeInsets.all(12), children: [
-      const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('الكاشير بيسجّل التحصيل بس. الفلوس بتتحصّل نقدًا أو على ماكينة البطاقة برّه التطبيق.', style: TextStyle(color: Colors.grey, fontSize: 12))),
+      const Notice('الكاشير بيسجّل التحصيل بس. الفلوس بتتحصّل نقدًا أو على ماكينة البطاقة برّه التطبيق.'),
       if (unpaid.isEmpty) const Padding(padding: EdgeInsets.only(top: 60), child: Empty('مفيش طلبات مستنية تحصيل')),
       for (final o in unpaid)
         Card(
@@ -207,9 +215,9 @@ class CashierTab extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _orderHeader(o),
-              Row(children: [_chip(_statusLabel[o['status']] ?? '', Colors.blueGrey)]),
+              Row(children: [_chip(_statusLabel[o['status']] ?? '', Ds.muted)]),
               _orderLines(o),
-              Text('${money(o['total'] as num)} ج', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
+              Text('${money(o['total'] as num)} ج', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Ds.primaryDark)),
               const SizedBox(height: 10),
               Row(children: [
                 Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)), onPressed: () => _record(context, o, 'cash'), icon: const Icon(Icons.payments_outlined), label: const Text('نقدًا'))),
@@ -264,14 +272,18 @@ class _ReportTabState extends State<ReportTab> {
     _load();
   }
 
-  Widget _stat(String label, String value, {Color? color, String? sub}) => Card(
+  Widget _stat(String label, String value, {Color? color, String? sub, IconData? icon, bool hero = false}) => Card(
+        color: hero ? Ds.primary : null,
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: EdgeInsets.all(hero ? 18 : 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: const TextStyle(color: Colors.grey)),
+            Row(children: [
+              if (icon != null) ...[Icon(icon, size: 16, color: hero ? Colors.white70 : Ds.muted), const SizedBox(width: 6)],
+              Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: hero ? Colors.white70 : Ds.muted, fontWeight: FontWeight.w600))),
+            ]),
             const SizedBox(height: 4),
-            FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: color))),
-            if (sub != null) Text(sub, style: const TextStyle(color: Colors.grey, fontSize: 12)),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: TextStyle(fontSize: hero ? 34 : 24, fontWeight: FontWeight.w800, color: hero ? Colors.white : (color ?? Ds.ink)))),
+            if (sub != null) Text(sub, style: TextStyle(color: hero ? Colors.white70 : Ds.muted, fontSize: 12)),
           ]),
         ),
       );
@@ -294,30 +306,30 @@ class _ReportTabState extends State<ReportTab> {
             final revenue = r['revenue'] as num;
             final top = (r['top_items'] as List).cast<Map>();
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _stat('المحصّل', '${money(revenue)} ج', color: Colors.green.shade700),
+              _stat('المحصّل', '${money(revenue)} ج', icon: Icons.account_balance_wallet_outlined, hero: true),
               Row(children: [
-                Expanded(child: _stat('طلبات مدفوعة', '$paid')),
-                Expanded(child: _stat('متوسط الطلب', paid == 0 ? '-' : '${money(revenue / paid)} ج')),
+                Expanded(child: _stat('طلبات مدفوعة', '$paid', icon: Icons.receipt_long_outlined)),
+                Expanded(child: _stat('متوسط الطلب', icon: Icons.trending_up, paid == 0 ? '-' : '${money(revenue / paid)} ج')),
               ]),
               Row(children: [
-                Expanded(child: _stat('نقدًا', '${money(r['cash'] as num)} ج')),
-                Expanded(child: _stat('بطاقة', '${money(r['card'] as num)} ج')),
+                Expanded(child: _stat('نقدًا', '${money(r['cash'] as num)} ج', icon: Icons.payments_outlined)),
+                Expanded(child: _stat('بطاقة', '${money(r['card'] as num)} ج', icon: Icons.credit_card)),
               ]),
               Row(children: [
-                Expanded(child: _stat('طلبات ملغية', '${r['cancelled_count']}')),
-                Expanded(child: _stat('لسه ما اتحصّلش', '${r['unpaid_count']}', sub: '${money(r['unpaid_total'] as num)} ج')),
+                Expanded(child: _stat('طلبات ملغية', '${r['cancelled_count']}', icon: Icons.cancel_outlined)),
+                Expanded(child: _stat('لسه ما اتحصّلش', '${r['unpaid_count']}', icon: Icons.hourglass_empty, color: Ds.warn, sub: '${money(r['unpaid_total'] as num)} ج')),
               ]),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('الأكثر مبيعًا', style: TextStyle(color: Colors.grey)),
+                    const Text('الأكثر مبيعًا', style: TextStyle(color: Ds.muted)),
                     if (top.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('لا توجد مبيعات في اليوم ده')),
                     for (final t in top) Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [Expanded(child: Text('${t['name']}')), Text('${t['qty']}', style: const TextStyle(fontWeight: FontWeight.bold))])),
                   ]),
                 ),
               ),
-              const Padding(padding: EdgeInsets.all(8), child: Text('المحصّل = التحصيلات المسجّلة في اليوم ده بتوقيت القاهرة (من منتصف الليل لمنتصف الليل). «لسه ما اتحصّلش» بيعدّ كل الطلبات المفتوحة النهاردة وقبل كده.', style: TextStyle(color: Colors.grey, fontSize: 12))),
+              const Padding(padding: EdgeInsets.all(8), child: Text('المحصّل = التحصيلات المسجّلة في اليوم ده بتوقيت القاهرة (من منتصف الليل لمنتصف الليل). «لسه ما اتحصّلش» بيعدّ كل الطلبات المفتوحة النهاردة وقبل كده.', style: TextStyle(color: Ds.muted, fontSize: 12))),
             ]);
           },
         ),
