@@ -13,6 +13,24 @@ const allPermissions = <String, String>{
   'audit.view': 'سجل العمليات',
 };
 
+/// Permissions an owner can give a tenant user. The server checks them in the sales functions.
+const memberPerms = <String, String>{
+  'sell': 'بيع وتحصيل وتحضير الطلبات',
+  'discount': 'الخصومات',
+  'shifts': 'فتح وقفل الوردية',
+  'reports': 'التقارير والأرباح',
+  'customers': 'العملاء والولاء',
+  'credit': 'الرصيد وكروت الهدايا',
+};
+
+/// Ready-made sets the owner can start from.
+const memberPresets = <String, List<String>>{
+  'كاشير': ['sell', 'shifts', 'customers', 'credit'],
+  'ويتر': ['sell'],
+  'مشرف وردية': ['sell', 'discount', 'shifts', 'customers', 'credit', 'reports'],
+  'محاسب': ['reports', 'customers'],
+};
+
 class Me {
   final String id;
   final String email;
@@ -172,6 +190,23 @@ abstract class Repo {
   // feature switches (a missing row means ON) and store credit
   Future<Map<String, bool>> features(String tenantId);
   Future<void> setFeature(String tenantId, String code, bool on);
+
+  // onboarding, plans shown as marketing, subscription requests (recorded; the platform admin approves by hand)
+  Future<Rec?> tenantProfile(String tenantId);
+  Future<void> saveOnboarding(String tenantId, String city, String phone, int branches, String tax, List<String> branchNames);
+  Future<List<Rec>> myRequests(String tenantId);
+  Future<void> requestUpgrade(String tenantId, String planCode, String phone, String note);
+  Future<List<Rec>> subscriptionRequests();
+  Future<void> decideRequest(String id, bool approve, String note);
+
+  // tenant users and their permissions (owner only; the server enforces every permission)
+  Future<List<String>> myPerms(String tenantId);
+  Future<Rec> membersList(String tenantId);
+  Future<String> addMember(String tenantId, String email, List<String> perms, String name);
+  Future<void> setMember(String tenantId, String userId, List<String> perms, String name, bool active);
+  Future<void> removeMember(String tenantId, String userId);
+  Future<void> removeInvite(String tenantId, String inviteId);
+  Future<int> claimTenantInvites();
   Future<void> applyPreset(String tenantId);
   /// kind customer (customerId) or gift_card (code + name). method cash or card. Returns account, balance.
   Future<Rec> issueCredit(String tenantId, String kind, String? customerId, String? code, String? name, num amount, String method);

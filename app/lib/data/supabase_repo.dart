@@ -235,7 +235,8 @@ class SupabaseRepo implements Repo {
   @override
   Future<List<Rec>> myTenants() async => _l(await _c
       .from('tenant_members')
-      .select('role, tenants(id,name,status,tenant_modules(module_code,enabled),subscriptions(status,current_period_end,plans(name)))'));
+      .select('role, tenants(id,name,status,tenant_modules(module_code,enabled),subscriptions(status,current_period_end,plans(name)))')
+      .eq('user_id', _c.auth.currentUser?.id ?? ''));
 
   @override
   Future<String> createTenant(String name, String plan, {String businessType = 'restaurant'}) async =>
@@ -364,6 +365,69 @@ class SupabaseRepo implements Repo {
   Future<void> setFeature(String t, String code, bool on) => _order(() async {
         await _c.rpc('set_feature', params: {'p_tenant': t, 'p_code': code, 'p_on': on});
       });
+
+  @override
+  Future<Rec?> tenantProfile(String t) async {
+    final r = await _c.from('tenant_profile').select().eq('tenant_id', t).maybeSingle();
+    return r == null ? null : Map<String, dynamic>.from(r);
+  }
+
+  @override
+  Future<void> saveOnboarding(String t, String city, String phone, int branches, String tax, List<String> names) => _order(() async {
+        await _c.rpc('save_onboarding', params: {'p_tenant': t, 'p_city': city, 'p_phone': phone, 'p_branches': branches, 'p_tax': tax, 'p_branch_names': names});
+      });
+
+  @override
+  Future<List<Rec>> myRequests(String t) async => _l(await _c.from('subscription_requests').select().eq('tenant_id', t).order('created_at', ascending: false));
+
+  @override
+  Future<void> requestUpgrade(String t, String plan, String phone, String note) => _order(() async {
+        await _c.rpc('request_plan_upgrade', params: {'p_tenant': t, 'p_plan_code': plan, 'p_phone': phone, 'p_note': note});
+      });
+
+  @override
+  Future<List<Rec>> subscriptionRequests() async => _l(await _c.from('subscription_requests').select().order('created_at', ascending: false).limit(200));
+
+  @override
+  Future<void> decideRequest(String id, bool approve, String note) => _order(() async {
+        await _c.rpc('decide_plan_request', params: {'p_id': id, 'p_approve': approve, 'p_note': note});
+      });
+
+  @override
+  Future<List<String>> myPerms(String t) async {
+    try {
+      return [for (final x in (await _c.rpc('tenant_my_perms', params: {'t': t}) as List)) '$x'];
+    } catch (_) {
+      return memberPerms.keys.toList(); // unreadable: the server still refuses what is not allowed
+    }
+  }
+
+  @override
+  Future<Rec> membersList(String t) => _order(() async => Map<String, dynamic>.from(await _c.rpc('tenant_members_list', params: {'t': t}) as Map));
+
+  @override
+  Future<String> addMember(String t, String email, List<String> perms, String name) => _order(() async =>
+      '${await _c.rpc('tenant_add_member', params: {'t': t, 'p_email': email, 'p_perms': perms, 'p_name': name})}');
+
+  @override
+  Future<void> setMember(String t, String userId, List<String> perms, String name, bool active) => _order(() async {
+        await _c.rpc('tenant_set_member', params: {'t': t, 'p_user': userId, 'p_perms': perms, 'p_name': name, 'p_active': active});
+      });
+
+  @override
+  Future<void> removeMember(String t, String userId) => _order(() async {
+        await _c.rpc('tenant_remove_member', params: {'t': t, 'p_user': userId});
+      });
+
+  @override
+  Future<void> removeInvite(String t, String id) => _order(() async {
+        await _c.rpc('tenant_remove_invite', params: {'t': t, 'p_id': id});
+      });
+
+  @override
+  Future<int> claimTenantInvites() async {
+    try { return (await _c.rpc('claim_invites') as num).toInt(); } catch (_) { return 0; }
+  }
 
   @override
   Future<void> applyPreset(String t) async {

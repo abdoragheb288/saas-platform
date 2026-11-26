@@ -750,6 +750,56 @@ class DemoRepo implements Repo {
   Future<Map<String, bool>> features(String t) async => Map.of(_features);
   @override
   Future<void> setFeature(String t, String code, bool on) async => _features[code] = on;
+  final _requests = <Rec>[];
+  Rec? _profile;
+  @override
+  Future<Rec?> tenantProfile(String t) async => _profile;
+  @override
+  Future<void> saveOnboarding(String t, String city, String phone, int branches, String tax, List<String> names) async =>
+      _profile = {'city': city, 'phone': phone, 'branches_count': branches, 'tax_number': tax, 'branch_names': names};
+  @override
+  Future<List<Rec>> myRequests(String t) async => _requests.where((r) => r['tenant_id'] == t).toList();
+  @override
+  Future<void> requestUpgrade(String t, String plan, String phone, String note) async {
+    if (_requests.any((r) => r['tenant_id'] == t && r['status'] == 'pending')) throw Exception('a request is already pending');
+    _requests.add({'id': 'r${_requests.length + 1}', 'kind': 'upgrade', 'tenant_id': t, 'plan_code': plan, 'phone': phone, 'message': note, 'status': 'pending', 'name': 'demo', 'created_at': DateTime.now().toIso8601String()});
+  }
+  @override
+  Future<List<Rec>> subscriptionRequests() async => List.of(_requests);
+  @override
+  Future<void> decideRequest(String id, bool approve, String note) async {
+    final i = _requests.indexWhere((r) => r['id'] == id);
+    if (i < 0 || _requests[i]['status'] != 'pending') throw Exception('already decided');
+    _requests[i] = {..._requests[i], 'status': approve ? 'approved' : 'rejected', 'decision_note': note};
+  }
+  final _members = <Rec>[];
+  final _invites = <Rec>[];
+  @override
+  Future<List<String>> myPerms(String t) async => memberPerms.keys.toList();
+  @override
+  Future<Rec> membersList(String t) async => {
+        'members': [{'user_id': 'owner', 'email': 'owner@demo', 'role': 'owner', 'perms': null, 'name': null, 'active': true}, ..._members.map((m) => Map<String, dynamic>.from(m))],
+        'invites': _invites.map((m) => Map<String, dynamic>.from(m)).toList(),
+      };
+  @override
+  Future<String> addMember(String t, String email, List<String> perms, String name) async {
+    final e = email.trim().toLowerCase();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(e)) throw Exception('invalid email');
+    _invites.add({'id': 'i${_invites.length + 1}', 'email': e, 'perms': perms, 'name': name});
+    return 'invited';
+  }
+  @override
+  Future<void> setMember(String t, String userId, List<String> perms, String name, bool active) async {
+    final i = _members.indexWhere((m) => m['user_id'] == userId);
+    if (i < 0) throw Exception('member not found');
+    _members[i] = {..._members[i], 'perms': perms, 'name': name, 'active': active};
+  }
+  @override
+  Future<void> removeMember(String t, String userId) async => _members.removeWhere((m) => m['user_id'] == userId);
+  @override
+  Future<void> removeInvite(String t, String id) async => _invites.removeWhere((m) => m['id'] == id);
+  @override
+  Future<int> claimTenantInvites() async => 0;
   @override
   Future<void> applyPreset(String t) async {}
   final _credit = <String, num>{}; // key: customer id or card code
