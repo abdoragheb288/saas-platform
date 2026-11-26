@@ -35,7 +35,7 @@ void main() {
   testWidgets('customer without staff role lands on business view', (t) async {
     await open(t, 'someone@shop.com');
     expect(find.text('حساب النشاط'), findsOneWidget);
-    expect(find.text('لوحة مالك المنصة'), findsNothing);
+    expect(find.text('إدارة المنصة - المالك'), findsNothing);
   });
   testWidgets('support staff can open a ticket thread and reply; billing staff cannot reach tickets', (t) async {
     await open(t, 'omar@example.com');
