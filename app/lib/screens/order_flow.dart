@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import '../logic/cart.dart';
+import '../logic/costing.dart';
 import 'catalog_admin.dart';
 import 'new_order.dart';
 import 'common.dart';
@@ -343,6 +344,43 @@ class _ReportTabState extends State<ReportTab> {
     _load();
   }
 
+  Widget _profitCard(ProfitView v) {
+    final mg = v.margin;
+    Widget cell(String label, Widget value) => Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(color: Ds.muted, fontSize: 12)),
+          const SizedBox(height: 4),
+          FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: value),
+        ]));
+    return Reveal(index: 4, child: Container(
+      margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Ds.card, borderRadius: BorderRadius.circular(Ds.rCard), boxShadow: Ds.e1),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Expanded(child: Text('الربح من الطلبات المحسوبة', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+          if (mg != null) Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(color: mg < 0 ? Ds.dangerSoft : mg < 30 ? Ds.warnSoft : Ds.successSoft, borderRadius: BorderRadius.circular(20)),
+            child: Text('هامش ${pctText(mg)}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: mg < 0 ? Ds.danger : mg < 30 ? Ds.warn : Ds.success)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          cell('الربح', AnimatedMoney(v.profit, fmt: (x) => '${money(x)} ج', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: v.profit < 0 ? Ds.danger : Ds.ink))),
+          cell('التكلفة', AnimatedMoney(v.cost, fmt: (x) => '${money(x)} ج', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
+          cell('إيراد محسوب', AnimatedMoney(v.revenue, fmt: (x) => '${money(x)} ج', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
+        ]),
+        if (v.uncosted > 0) Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Row(children: [
+            const Icon(Icons.info_outline, size: 16, color: Ds.warn),
+            const SizedBox(width: 6),
+            Expanded(child: Text('${v.uncosted} طلب مش داخل في الربح عشان تكلفته ناقصة (منتج بدون وصفة أو مادة بدون سعر)', style: const TextStyle(color: Ds.warn, fontSize: 12))),
+          ]),
+        ),
+      ]),
+    ));
+  }
+
   Widget _stat(String label, String value, {Color? color, String? sub, IconData? icon, bool hero = false, num? heroValue, int i = 0}) => Reveal(index: i, child: Container(
         margin: EdgeInsets.only(bottom: 12, left: 0, right: 0),
         decoration: BoxDecoration(
@@ -399,6 +437,7 @@ class _ReportTabState extends State<ReportTab> {
                   ]),
                 ]),
               )),
+              if (profitOf(r) != null) _profitCard(profitOf(r)!),
               Row(children: [
                 Expanded(child: _stat('طلبات ملغية', '${r['cancelled_count']}', icon: Icons.cancel_outlined, i: 4)),
                 const SizedBox(width: 12),

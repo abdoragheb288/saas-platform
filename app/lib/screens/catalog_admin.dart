@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import '../data/repo.dart';
 import '../logic/cart.dart';
 import '../logic/catalog.dart';
+import '../logic/costing.dart';
 import 'common.dart';
+import 'purchases.dart';
 import '../theme.dart';
 
 /// Owner / manager screen: products grouped by category, categories, raw materials and stock.
@@ -18,8 +20,10 @@ class CatalogAdmin extends StatefulWidget {
 }
 
 class _Data {
-  const _Data(this.menu, this.cats, this.mats, this.recipes);
+  const _Data(this.menu, this.cats, this.mats, this.recipes, this.costs);
   final List<Rec> menu, cats, mats, recipes;
+  /// Cost per base unit by material id. Empty when the user cannot read costs.
+  final Map<String, num> costs;
 }
 
 class _CatalogAdminState extends State<CatalogAdmin> {
@@ -31,13 +35,17 @@ class _CatalogAdminState extends State<CatalogAdmin> {
     final cats = await r.categories(t);
     final mats = widget.hasInventory ? await r.materials(t) : <Rec>[];
     final recipes = widget.hasRecipes ? await r.recipes(t) : <Rec>[];
-    return _Data(menu, cats, mats, recipes);
+    var costs = <String, num>{};
+    if (widget.hasInventory) {
+      try { costs = {for (final c in await r.materialCosts(t)) c['raw_material_id'] as String: c['avg_cost'] as num}; } catch (_) {}
+    }
+    return _Data(menu, cats, mats, recipes, costs);
   }
 
   @override
   Widget build(BuildContext context) => Load<_Data>(
         future: _fetch,
-        live: () => widget.repo.changes(['raw_materials']),
+        live: () => widget.repo.changes(['raw_materials', 'purchases']),
         builder: (c, d, reload) {
           final low = d.mats.where(isLow).length;
           return Column(children: [
@@ -128,7 +136,7 @@ class _ProductsViewState extends State<_ProductsView> {
               title: Text('${m['name']}', style: TextStyle(fontWeight: FontWeight.w600, color: m['active'] == true ? null : Ds.muted)),
               subtitle: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 Text('${money(m['price'] as num)} ج'),
-                if (widget.hasRecipes) ..._recipeInfo(m['id'] as String, d.recipes, matsById),
+                if (widget.hasRecipes) ..._recipeInfo(m, d.recipes, matsById, d.costs),
                 if (m['active'] != true) const Text('متوقف', style: TextStyle(color: Ds.danger, fontSize: 12)),
               ]),
               trailing: const Icon(Icons.edit_outlined),
@@ -140,12 +148,21 @@ class _ProductsViewState extends State<_ProductsView> {
     ]);
   }
 
-  List<Widget> _recipeInfo(String id, List<Rec> recipes, Map<String, Rec> mats) {
+  List<Widget> _recipeInfo(Rec item, List<Rec> recipes, Map<String, Rec> mats, Map<String, num> costs) {
+    final id = item['id'] as String;
     final n = recipes.where((r) => r['menu_item_id'] == id).length;
+    final pc = productCost(id, recipes, costs);
+    final mg = pc.complete && pc.hasRecipe ? marginPct(item['price'] as num, pc.cost) : null;
     if (n == 0) return [const Text('بدون وصفة', style: TextStyle(color: Ds.muted, fontSize: 12))];
     return [
       Text(n == 1 ? 'مكوّن واحد' : n == 2 ? 'مكوّنان' : n <= 10 ? '$n مكوّنات' : '$n مكوّن', style: const TextStyle(color: Ds.muted, fontSize: 12)),
       if (hasShortage(id, recipes, mats)) Text('مخزون ناقص', style: TextStyle(color: Ds.warn, fontSize: 12, fontWeight: FontWeight.w600)),
+      if (costs.isNotEmpty || pc.cost > 0)
+        if (pc.complete) ...[
+          Text('تكلفة ${money(pc.cost)} ج', style: const TextStyle(color: Ds.muted, fontSize: 12)),
+          if (mg != null) Text('هامش ${pctText(mg)}', style: TextStyle(color: mg < 0 ? Ds.danger : mg < 30 ? Ds.warn : Ds.success, fontSize: 12, fontWeight: FontWeight.w700)),
+        ] else
+          const Text('تكلفة ناقصة', style: TextStyle(color: Ds.warn, fontSize: 12, fontWeight: FontWeight.w600)),
     ];
   }
 }
@@ -231,6 +248,44 @@ class _ProductEditorState extends State<_ProductEditor> {
     if (mounted) Navigator.pop(context, true);
   }
 
+  Widget _costCard() {
+    final costs = widget.data.costs;
+    if (costs.isEmpty && lines.every((l) => l.materialId == null)) return const SizedBox.shrink();
+    var total = 0.0, complete = true, any = false;
+    for (final l in lines) {
+      final q = num.tryParse(l.qty.text.trim().replaceAll(',', '.'));
+      if (l.materialId == null || q == null || q <= 0) continue;
+      any = true;
+      final c = costs[l.materialId];
+      if (c == null) { complete = false; } else { total += c * q; }
+    }
+    if (!any) return const SizedBox.shrink();
+    final price = num.tryParse(this.price.text.trim().replaceAll(',', '.'));
+    final mg = complete && price != null ? marginPct(price, total) : null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AnimatedContainer(
+        duration: Ds.med,
+        curve: Ds.ease,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: complete ? Ds.primarySoft : Ds.warnSoft, borderRadius: BorderRadius.circular(Ds.rInput)),
+        child: Row(children: [
+          Icon(complete ? Icons.calculate_outlined : Icons.info_outline, color: complete ? Ds.primaryDark : Ds.warn),
+          const SizedBox(width: 10),
+          Expanded(
+            child: complete
+                ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('تكلفة المنتج من الوصفة', style: TextStyle(fontSize: 12, color: Ds.muted)),
+                    AnimatedMoney(total, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800), fmt: (v) => '${money(v)} ج'),
+                  ])
+                : const Text('في مكوّن مالوش تكلفة لسه. سجّل مشتريات أو تكلفة المادة من «المواد الخام» عشان تظهر التكلفة والهامش.', style: TextStyle(color: Ds.warn, fontSize: 13)),
+          ),
+          if (mg != null) Text('هامش ${pctText(mg)}', style: TextStyle(fontWeight: FontWeight.w800, color: mg < 0 ? Ds.danger : mg < 30 ? Ds.warn : Ds.success)),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final mats = widget.data.mats.where((m) => m['active'] == true || lines.any((l) => l.materialId == m['id'])).toList();
@@ -239,7 +294,7 @@ class _ProductEditorState extends State<_ProductEditor> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         TextField(controller: name, maxLength: 80, decoration: const InputDecoration(labelText: 'اسم المنتج', counterText: '', border: OutlineInputBorder())),
         const SizedBox(height: 12),
-        TextField(controller: price, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'السعر (جنيه)', border: OutlineInputBorder())),
+        TextField(controller: price, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'السعر (جنيه)', border: OutlineInputBorder())),
         const SizedBox(height: 12),
         DropdownButtonFormField<String?>(
           initialValue: category,
@@ -292,6 +347,7 @@ class _ProductEditorState extends State<_ProductEditor> {
             ),
           if (widget.data.mats.isNotEmpty)
             Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(onPressed: lines.length >= 40 ? null : () => setState(() => lines.add(_Line(null, ''))), icon: const Icon(Icons.add), label: const Text('إضافة مكوّن'))),
+          _costCard(),
         ],
         if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: const TextStyle(color: Ds.danger))),
         const SizedBox(height: 20),
@@ -459,6 +515,15 @@ class _MaterialsView extends StatelessWidget {
         Expanded(child: Text('المواد الخام', style: Theme.of(context).textTheme.titleMedium)),
         FilledButton.icon(onPressed: () => _newMaterial(context), icon: const Icon(Icons.add), label: const Text('مادة خام')),
       ]),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: () async {
+          await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => PurchasesPage(repo: repo, tenantId: tenantId)));
+          reload();
+        },
+        icon: const Icon(Icons.local_shipping_outlined),
+        label: const Text('المشتريات واستلام الخامات'),
+      ),
       const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('سجّل الاستلام والجرد من هنا. الرصيد بيتخصم تلقائيًا عند بدء تحضير الطلب (لو الوصفات مفعّلة في باقتك)، ومبيرجعش لو الطلب اتلغى بعد بدء التحضير.', style: TextStyle(color: Ds.muted, fontSize: 12))),
       if (low.isNotEmpty)
         Card(
@@ -480,7 +545,7 @@ class _MaterialsView extends StatelessWidget {
           child: ListTile(
             leading: Mono('${m['name']}'),
             title: Text('${m['name']}', style: TextStyle(fontWeight: FontWeight.w600, color: m['active'] == true ? null : Ds.muted)),
-            subtitle: Text('حد التنبيه ${stockText(m['min_stock'] as num, m['unit'] as String)}${m['active'] == true ? '' : '  •  متوقفة'}'),
+            subtitle: Text('حد التنبيه ${stockText(m['min_stock'] as num, m['unit'] as String)}${m['active'] == true ? '' : '  •  متوقفة'}\n${data.costs[m['id']] == null ? 'بدون تكلفة' : 'التكلفة ${money(displayCost(m['unit'] as String, data.costs[m['id']]!))} ج / ${displayCostUnit(m['unit'] as String)}'}'),
             trailing: _StockBadge(m),
             onTap: () => _openMaterial(context, m),
           ),
@@ -492,7 +557,7 @@ class _MaterialsView extends StatelessWidget {
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
-        builder: (ctx) => _MaterialSheet(repo: repo, tenantId: tenantId, material: m, onChanged: reload),
+        builder: (ctx) => _MaterialSheet(repo: repo, tenantId: tenantId, material: m, cost: data.costs[m['id']], onChanged: reload),
       );
 }
 
@@ -513,10 +578,11 @@ class _StockBadge extends StatelessWidget {
 }
 
 class _MaterialSheet extends StatefulWidget {
-  const _MaterialSheet({required this.repo, required this.tenantId, required this.material, required this.onChanged});
+  const _MaterialSheet({required this.repo, required this.tenantId, required this.material, required this.onChanged, this.cost});
   final Repo repo;
   final String tenantId;
   final Rec material;
+  final num? cost;
   final VoidCallback onChanged;
   @override
   State<_MaterialSheet> createState() => _MaterialSheetState();
@@ -524,9 +590,15 @@ class _MaterialSheet extends StatefulWidget {
 
 class _MaterialSheetState extends State<_MaterialSheet> {
   late Rec m = widget.material;
+  late num? cost = widget.cost;
   late Future<List<Rec>> movesF = widget.repo.stockMovements(m['id'] as String);
 
   Future<void> _refresh() async {
+    try {
+      final cs = await widget.repo.materialCosts(widget.tenantId);
+      cost = null;
+      for (final c in cs) { if (c['raw_material_id'] == m['id']) cost = c['avg_cost'] as num; }
+    } catch (_) {}
     final all = await widget.repo.materials(widget.tenantId);
     final fresh = all.where((x) => x['id'] == m['id']).toList();
     if (!mounted) return;
@@ -534,41 +606,11 @@ class _MaterialSheetState extends State<_MaterialSheet> {
     widget.onChanged();
   }
 
-  Future<void> _receive() async {
-    final unit = m['unit'] as String;
-    final qty = TextEditingController(), note = TextEditingController();
-    // buying in kg or litres is natural; the stock itself is kept in grams / millilitres
-    final big = unit == 'g' ? ('كجم', 1000) : unit == 'ml' ? ('لتر', 1000) : null;
-    var useBig = false;
-    String? err;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => AlertDialog(
-          title: Text('استلام ${m['name']}'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: qty, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'الكمية المستلمة', suffixText: useBig ? big!.$1 : unitNames[unit])),
-            if (big != null) SwitchListTile(contentPadding: EdgeInsets.zero, value: useBig, title: Text('الكمية بال${big.$1}'), onChanged: (v) => set(() => useBig = v)),
-            TextField(controller: note, maxLength: 200, decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)', counterText: '')),
-            if (err != null) Text(err!, style: const TextStyle(color: Ds.danger)),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-            FilledButton(
-              onPressed: () {
-                final v = num.tryParse(qty.text.trim().replaceAll(',', '.'));
-                if (v == null || v <= 0) { set(() => err = 'اكتب كمية أكبر من صفر'); return; }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('تسجيل الاستلام'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !mounted) return;
-    final v = num.parse(qty.text.trim().replaceAll(',', '.')) * (useBig ? big!.$2 : 1);
-    await guarded(context, () async { await widget.repo.adjustStock(m['id'] as String, v, 'purchase', note.text); }, _refresh);
+  Future<void> _receivePurchase() async {
+    final mats = (await widget.repo.materials(widget.tenantId)).where((x) => x['active'] == true).toList();
+    if (!mounted) return;
+    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => PurchaseForm(repo: widget.repo, tenantId: widget.tenantId, mats: mats, firstMaterialId: m['id'] as String)));
+    if (ok == true) await _refresh();
   }
 
   Future<void> _count() async {
@@ -606,11 +648,49 @@ class _MaterialSheetState extends State<_MaterialSheet> {
     await guarded(context, () async { await widget.repo.adjustStock(m['id'] as String, delta, 'adjust', note.text.trim().isEmpty ? 'جرد' : note.text); }, _refresh);
   }
 
+  Future<void> _editCost() async {
+    final unit = m['unit'] as String;
+    final ctl = TextEditingController(text: cost == null ? '' : money(displayCost(unit, cost!)));
+    String? err;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: Text('تكلفة ${m['name']}'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('سعر الوحدة اللي بتشتري بيها. مع كل استلام جديد بتتحدّث لوحدها كمتوسط مرجّح.', style: TextStyle(color: Ds.muted, fontSize: 13)),
+            TextField(controller: ctl, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'السعر لل${displayCostUnit(unit)}', suffixText: 'ج')),
+            if (err != null) Text(err!, style: const TextStyle(color: Ds.danger)),
+          ]),
+          actions: [
+            if (cost != null) TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('مسح التكلفة')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () {
+                final v = num.tryParse(ctl.text.trim().replaceAll(',', '.'));
+                if (v == null || v < 0) { set(() => err = 'اكتب سعر صفر أو أكتر'); return; }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == false || !mounted) return;
+    final v = ok == true ? unitCostFromDisplay(unit, num.parse(ctl.text.trim().replaceAll(',', '.'))) : null;
+    await guarded(context, () async { await widget.repo.setMaterialCost(m['id'] as String, v); }, _refresh);
+  }
+
   Future<void> _editInfo() async {
     final name = TextEditingController(text: '${m['name']}');
     final minS = TextEditingController(text: qtyText(m['min_stock'] as num));
     var active = m['active'] == true;
     String? err;
+    String? linked = m['product_id'] as String?;
+    List<Rec> products = const [];
+    try { products = await widget.repo.menu(widget.tenantId); } catch (_) {}
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -620,6 +700,13 @@ class _MaterialSheetState extends State<_MaterialSheet> {
             TextField(controller: name, maxLength: 80, decoration: const InputDecoration(labelText: 'الاسم', counterText: '')),
             TextField(controller: minS, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'حد التنبيه', suffixText: unitNames[m['unit']])),
             SwitchListTile(contentPadding: EdgeInsets.zero, value: active, title: const Text('مستخدمة'), onChanged: (v) => set(() => active = v)),
+            DropdownButtonFormField<String?>(
+              initialValue: products.any((p) => p['id'] == linked) ? linked : null,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'منتج للبيع المباشر', helperText: 'بيتخصم 1 لكل قطعة', helperMaxLines: 2),
+              items: [const DropdownMenuItem<String?>(value: null, child: Text('بدون ربط')), for (final p in products) DropdownMenuItem<String?>(value: p['id'] as String, child: Text('${p['name']}', overflow: TextOverflow.ellipsis))],
+              onChanged: (v) => set(() => linked = v),
+            ),
             if (err != null) Text(err!, style: const TextStyle(color: Ds.danger)),
           ]),
           actions: [
@@ -631,6 +718,7 @@ class _MaterialSheetState extends State<_MaterialSheet> {
                 if (v == null || v < 0) { set(() => err = 'حد التنبيه لازم يكون صفر أو أكتر'); return; }
                 try {
                   await widget.repo.saveMaterial(widget.tenantId, m['id'] as String, name.text.trim(), m['unit'] as String, v, active);
+                  if (linked != m['product_id']) await widget.repo.linkMaterialProduct(m['id'] as String, linked);
                   if (ctx.mounted) Navigator.pop(ctx, true);
                 } catch (e) {
                   set(() => err = e is String ? e : 'تعذر الحفظ');
@@ -660,9 +748,23 @@ class _MaterialSheetState extends State<_MaterialSheet> {
             ]),
             Text(stockText(m['stock'] as num, unit), style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: (m['stock'] as num) <= 0 ? Ds.danger : isLow(m) ? Ds.warn : null)),
             Text('حد التنبيه ${stockText(m['min_stock'] as num, unit)}', style: const TextStyle(color: Ds.muted)),
-            const SizedBox(height: 12),
+            const SizedBox(height: 6),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: _editCost,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(children: [
+                  Icon(Icons.sell_outlined, size: 18, color: cost == null ? Ds.warn : Ds.primary),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(cost == null ? 'مفيش تكلفة. اضغط لتسجيلها' : 'التكلفة ${money(displayCost(unit, cost!))} ج / ${displayCostUnit(unit)}', style: TextStyle(fontWeight: FontWeight.w600, color: cost == null ? Ds.warn : Ds.ink))),
+                  const Icon(Icons.edit_outlined, size: 16, color: Ds.muted),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 8),
             Row(children: [
-              Expanded(child: FilledButton.icon(onPressed: _receive, icon: const Icon(Icons.add_box_outlined), label: const Text('استلام'))),
+              Expanded(child: FilledButton.icon(onPressed: _receivePurchase, icon: const Icon(Icons.add_box_outlined), label: const Text('استلام'))),
               const SizedBox(width: 10),
               Expanded(child: OutlinedButton.icon(onPressed: _count, icon: const Icon(Icons.fact_check_outlined), label: const Text('جرد'))),
             ]),

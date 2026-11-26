@@ -98,13 +98,19 @@ class _Create extends StatefulWidget {
 
 class _CreateState extends State<_Create> {
   final name = TextEditingController();
+  String type = 'restaurant';
+  static const _types = {'restaurant': 'مطعم', 'cafe': 'كافيه', 'clothing': 'ملابس', 'perfume': 'عطور', 'supermarket': 'سوبر ماركت', 'other': 'آخر'};
   @override
   Widget build(BuildContext context) => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380), child: Card(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Text('ابدأ بإنشاء حساب نشاطك (تجربة 14 يوم)'),
         const SizedBox(height: 12),
         TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم النشاط', border: OutlineInputBorder())),
         const SizedBox(height: 12),
-        FilledButton(onPressed: () { if (name.text.trim().isEmpty) return; guarded(context, () => widget.repo.createTenant(name.text.trim(), 'basic'), widget.onDone); }, child: const Text('إنشاء')),
+        const Align(alignment: AlignmentDirectional.centerStart, child: Text('نوع النشاط')),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [for (final e in _types.entries) ChoiceChip(label: Text(e.value), selected: type == e.key, onSelected: (_) => setState(() => type = e.key))]),
+        const SizedBox(height: 12),
+        FilledButton(onPressed: () { if (name.text.trim().isEmpty) return; guarded(context, () => widget.repo.createTenant(name.text.trim(), 'basic', businessType: type), widget.onDone); }, child: const Text('إنشاء')),
       ])))));
 }
 
