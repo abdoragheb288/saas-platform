@@ -280,6 +280,9 @@ class SupabaseRepo implements Repo {
     'payment does not match the amount due': 'مجموع الدفع مش مطابق للمطلوب',
     'invalid payment': 'بيانات الدفع غير صالحة',
     'nothing to pay': 'مفيش مبلغ مطلوب على الطلب',
+    'not enough credit': 'الرصيد مش كفاية',
+    'invalid code': 'كود الكارت غير صالح',
+    'invalid feature': 'ميزة غير معروفة',
     'refund exceeds payment': 'المرتجع أكبر من المبلغ المدفوع',
     'restock needs a full refund': 'إرجاع المخزون لازم يكون مع مرتجع كامل',
     'already restocked': 'المخزون اترجّع قبل كده',
@@ -323,6 +326,41 @@ class SupabaseRepo implements Repo {
   @override
   Future<int> adjustLoyalty(String id, int delta, String reason) => _order(() async =>
       (await _c.rpc('adjust_loyalty', params: {'p_customer': id, 'p_delta': delta, 'p_reason': reason}) as num).toInt());
+
+  @override
+  Future<Map<String, bool>> features(String t) async {
+    try {
+      return {for (final r in _l(await _c.from('tenant_features').select('code,enabled').eq('tenant_id', t))) r['code'] as String: r['enabled'] == true};
+    } catch (_) {
+      return {}; // unreadable means everything stays visible
+    }
+  }
+
+  @override
+  Future<void> setFeature(String t, String code, bool on) => _order(() async {
+        await _c.rpc('set_feature', params: {'p_tenant': t, 'p_code': code, 'p_on': on});
+      });
+
+  @override
+  Future<void> applyPreset(String t) async {
+    try { await _c.rpc('apply_preset', params: {'p_tenant': t}); } catch (_) {}
+  }
+
+  @override
+  Future<Rec> issueCredit(String t, String kind, String? customerId, String? code, String? name, num amount, String method) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('issue_credit', params: {'p_tenant': t, 'p_kind': kind, 'p_customer': customerId, 'p_code': code, 'p_name': name, 'p_amount': amount, 'p_method': method}) as Map));
+
+  @override
+  Future<Rec> creditBalance(String t, String? customerId, String? code) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('credit_balance', params: {'p_tenant': t, 'p_customer': customerId, 'p_code': code}) as Map));
+
+  @override
+  Future<Rec> refundToCredit(String orderId, num amount, String accountId, String reason) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('refund_to_credit', params: {'p_order': orderId, 'p_amount': amount, 'p_account': accountId, 'p_reason': reason}) as Map));
+
+  @override
+  Future<Rec> reportCredit(String t) => _order(() async =>
+      Map<String, dynamic>.from(await _c.rpc('report_credit', params: {'p_tenant': t}) as Map));
 
   @override
   Future<List<Rec>> menu(String t) async =>
@@ -554,7 +592,7 @@ class SupabaseRepo implements Repo {
   Future<List<Rec>> openOrders(String t) async {
     final rows = _l(await _c
         .from('orders')
-        .select('id,number,status,table_label,note,total,discount_amount,discount_reason,payment_method,paid_at,created_at,order_items(name,qty,unit_price)')
+        .select('id,number,status,table_label,note,total,discount_amount,discount_reason,payment_method,paid_at,created_at,customer_id,order_items(name,qty,unit_price)')
         .eq('tenant_id', t)
         .or('status.in.(new,preparing,ready),and(status.eq.served,paid_at.is.null)')
         .order('created_at'));

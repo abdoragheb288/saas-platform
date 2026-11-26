@@ -169,6 +169,17 @@ abstract class Repo {
   Future<Rec> customerSummary(String customerId);
   /// Owner / manager only. Returns the new balance.
   Future<int> adjustLoyalty(String customerId, int delta, String reason);
+  // feature switches (a missing row means ON) and store credit
+  Future<Map<String, bool>> features(String tenantId);
+  Future<void> setFeature(String tenantId, String code, bool on);
+  Future<void> applyPreset(String tenantId);
+  /// kind customer (customerId) or gift_card (code + name). method cash or card. Returns account, balance.
+  Future<Rec> issueCredit(String tenantId, String kind, String? customerId, String? code, String? name, num amount, String method);
+  /// account (null when none), balance. Look up by customer or by gift card code.
+  Future<Rec> creditBalance(String tenantId, String? customerId, String? code);
+  Future<Rec> refundToCredit(String orderId, num amount, String accountId, String reason);
+  /// topup_cash, topup_card, credit_used, credit_refunded, outstanding.
+  Future<Rec> reportCredit(String tenantId);
   Future<void> openTicket(String tenantId, String subject, String body);
   Future<List<Rec>> tenantTickets(String tenantId);
   Future<List<Rec>> ticketMessages(String ticketId);

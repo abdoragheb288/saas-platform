@@ -508,7 +508,15 @@ class DemoRepo implements Repo {
     final due = (o['total'] as num) - ((o['discount_amount'] as num?) ?? 0);
     final sum = lines.fold<num>(0, (a, l) => a + (l['amount'] as num));
     if ((sum - due).abs() > 0.004) throw 'مجموع الدفع مش مطابق للمطلوب';
-    for (final l in lines) { if (l['method'] == 'cash') _cashIn += l['amount'] as num; }
+    for (final l in lines) {
+      if (l['method'] == 'cash') _cashIn += l['amount'] as num;
+      if (l['method'] == 'credit') {
+        final k = l['account_id'] as String?;
+        if (k == null) throw 'بيانات الدفع غير صالحة';
+        if ((_credit[k] ?? 0) < (l['amount'] as num)) throw 'الرصيد مش كفاية';
+        _credit[k] = _credit[k]! - (l['amount'] as num);
+      }
+    }
     lines.sort((a, b) => (b['amount'] as num).compareTo(a['amount'] as num));
     o['payment_method'] = lines.first['method'];
     o['paid_at'] = DateTime.now().toIso8601String();
@@ -724,6 +732,31 @@ class DemoRepo implements Repo {
     final n = _orderCustomer.values.where((c) => c == id).length;
     return {'orders': n, 'spent': 0, 'points': _points[id] ?? 0};
   }
+  final _features = <String, bool>{};
+  @override
+  Future<Map<String, bool>> features(String t) async => Map.of(_features);
+  @override
+  Future<void> setFeature(String t, String code, bool on) async => _features[code] = on;
+  @override
+  Future<void> applyPreset(String t) async {}
+  final _credit = <String, num>{}; // key: customer id or card code
+  @override
+  Future<Rec> issueCredit(String t, String kind, String? customerId, String? code, String? name, num amount, String method) async {
+    if (amount <= 0) throw 'المبلغ غير صالح';
+    final k = kind == 'customer' ? customerId! : code!;
+    return {'account': k, 'balance': _credit[k] = (_credit[k] ?? 0) + amount};
+  }
+  @override
+  Future<Rec> creditBalance(String t, String? customerId, String? code) async {
+    final k = customerId ?? code;
+    return _credit.containsKey(k) ? {'account': k, 'balance': _credit[k]} : {'account': null, 'balance': 0};
+  }
+  @override
+  Future<Rec> refundToCredit(String orderId, num amount, String accountId, String reason) async =>
+      {'balance': _credit[accountId] = (_credit[accountId] ?? 0) + amount};
+  @override
+  Future<Rec> reportCredit(String t) async => {'topup_cash': 0, 'topup_card': 0, 'credit_used': 0, 'credit_refunded': 0, 'outstanding': _credit.values.fold<num>(0, (a, b) => a + b)};
+
   @override
   Future<int> adjustLoyalty(String id, int delta, String reason) async {
     final b = (_points[id] ?? 0) + delta;
