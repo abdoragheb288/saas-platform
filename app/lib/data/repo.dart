@@ -79,7 +79,24 @@ abstract class Repo {
 
   // restaurant/cafe daily flow: menu -> order -> preparation -> cashier -> report
   Future<List<Rec>> menu(String tenantId);
-  Future<void> saveMenuItem(String tenantId, String? id, String name, num price, bool active);
+  /// Returns the product id. [categoryId] null means no category.
+  Future<String> saveMenuItem(String tenantId, String? id, String name, num price, bool active, {String? categoryId});
+  Future<List<Rec>> categories(String tenantId);
+  Future<String> saveCategory(String tenantId, String? id, String name);
+  /// Products in the category are kept and become uncategorised.
+  Future<void> deleteCategory(String id);
+
+  // raw materials, recipes, stock (module 'inventory'; owner/manager write, everyone in the business reads)
+  Future<List<Rec>> materials(String tenantId);
+  /// [unit] is g, ml or piece and cannot change after creation.
+  Future<String> saveMaterial(String tenantId, String? id, String name, String unit, num minStock, bool active);
+  /// [reason]: initial, purchase (both positive) or adjust (either sign). Returns the new stock.
+  Future<num> adjustStock(String materialId, num delta, String reason, String? note);
+  /// Every recipe line of the business: menu_item_id, raw_material_id, qty.
+  Future<List<Rec>> recipes(String tenantId);
+  /// Replaces the whole recipe of one product. Empty list clears it.
+  Future<void> setRecipe(String menuItemId, List<Map<String, dynamic>> lines);
+  Future<List<Rec>> stockMovements(String materialId);
   /// Orders still in play (not cancelled, and not both served and paid) with their lines, oldest first.
   Future<List<Rec>> openOrders(String tenantId);
   /// [key] makes a retry or double tap return the first order instead of creating a second one.

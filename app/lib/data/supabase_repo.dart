@@ -257,6 +257,12 @@ class SupabaseRepo implements Repo {
     'order cannot be cancelled': 'الطلب اتسلّم أو اتلغى قبل كده',
     'unknown or inactive menu item': 'صنف في الطلب اتوقف أو اتحذف، راجع القائمة',
     'cashier module is not enabled': 'وحدة الكاشير غير مفعلة في باقتك',
+    'inventory module is not enabled': 'وحدة المخزون غير مفعلة في باقتك',
+    'recipes module is not enabled': 'وحدة الوصفات غير مفعلة في باقتك',
+    'invalid quantity': 'الكمية غير صالحة',
+    'invalid recipe': 'الوصفة غير صالحة، راجع المكونات والكميات',
+    'duplicate ingredient': 'المكوّن مكرر في الوصفة',
+    'unknown raw material': 'مادة خام غير موجودة في نشاطك',
     'not allowed': 'غير مسموح أو الحساب موقوف',
   };
 
@@ -264,7 +270,11 @@ class SupabaseRepo implements Repo {
     try {
       return await f();
     } on PostgrestException catch (e) {
-      throw _orderErrors[e.message] ?? 'تعذر تنفيذ العملية';
+      final msg = e.message;
+      if (msg.startsWith('insufficient stock: ')) {
+        throw 'مخزون «${msg.substring(20)}» مش كفاية لبدء التحضير. زوّد الرصيد من المواد الخام الأول';
+      }
+      throw _orderErrors[msg] ?? 'تعذر تنفيذ العملية';
     } on Exception {
       // network down, timeout, expired session: nothing is known about the result, so say so
       throw 'تعذر الاتصال. اتأكد من الإنترنت وحاول تاني';
@@ -273,20 +283,82 @@ class SupabaseRepo implements Repo {
 
   @override
   Future<List<Rec>> menu(String t) async =>
-      _l(await _c.from('menu_items').select('id,name,price,active').eq('tenant_id', t).order('name'));
+      _l(await _c.from('menu_items').select('id,name,price,active,category_id').eq('tenant_id', t).order('name'));
 
   @override
-  Future<void> saveMenuItem(String t, String? id, String name, num price, bool active) async {
+  Future<String> saveMenuItem(String t, String? id, String name, num price, bool active, {String? categoryId}) async {
     try {
       if (id == null) {
-        await _c.from('menu_items').insert({'tenant_id': t, 'name': name, 'price': price, 'active': active});
-      } else {
-        await _c.from('menu_items').update({'name': name, 'price': price, 'active': active}).eq('id', id);
+        final r = await _c.from('menu_items').insert({'tenant_id': t, 'name': name, 'price': price, 'active': active, 'category_id': categoryId}).select('id').single();
+        return r['id'] as String;
       }
+      await _c.from('menu_items').update({'name': name, 'price': price, 'active': active, 'category_id': categoryId}).eq('id', id);
+      return id;
     } on PostgrestException catch (e) {
       throw e.code == '23505' ? 'الصنف ده موجود بالاسم نفسه' : 'تعذر حفظ الصنف';
     }
   }
+
+  @override
+  Future<List<Rec>> categories(String t) async =>
+      _l(await _c.from('menu_categories').select('id,name,sort_order').eq('tenant_id', t).order('sort_order').order('name'));
+
+  @override
+  Future<String> saveCategory(String t, String? id, String name) async {
+    try {
+      if (id == null) {
+        final r = await _c.from('menu_categories').insert({'tenant_id': t, 'name': name}).select('id').single();
+        return r['id'] as String;
+      }
+      await _c.from('menu_categories').update({'name': name}).eq('id', id);
+      return id;
+    } on PostgrestException catch (e) {
+      throw e.code == '23505' ? 'التصنيف ده موجود بالاسم نفسه' : 'تعذر حفظ التصنيف';
+    }
+  }
+
+  @override
+  Future<void> deleteCategory(String id) async {
+    try {
+      await _c.from('menu_categories').delete().eq('id', id);
+    } on PostgrestException {
+      throw 'تعذر حذف التصنيف';
+    }
+  }
+
+  @override
+  Future<List<Rec>> materials(String t) async =>
+      _l(await _c.from('raw_materials').select('id,name,unit,stock,min_stock,active').eq('tenant_id', t).order('name'));
+
+  @override
+  Future<String> saveMaterial(String t, String? id, String name, String unit, num minStock, bool active) async {
+    try {
+      if (id == null) {
+        final r = await _c.from('raw_materials').insert({'tenant_id': t, 'name': name, 'unit': unit, 'min_stock': minStock, 'active': active}).select('id').single();
+        return r['id'] as String;
+      }
+      await _c.from('raw_materials').update({'name': name, 'min_stock': minStock, 'active': active}).eq('id', id);
+      return id;
+    } on PostgrestException catch (e) {
+      throw e.code == '23505' ? 'المادة دي موجودة بالاسم نفسه' : 'تعذر حفظ المادة الخام';
+    }
+  }
+
+  @override
+  Future<num> adjustStock(String id, num delta, String reason, String? note) => _order(() async =>
+      (await _c.rpc('adjust_stock', params: {'p_material': id, 'p_delta': delta, 'p_reason': reason, 'p_note': note}) as num));
+
+  @override
+  Future<List<Rec>> recipes(String t) async =>
+      _l(await _c.from('recipe_items').select('menu_item_id,raw_material_id,qty').eq('tenant_id', t));
+
+  @override
+  Future<void> setRecipe(String id, List<Map<String, dynamic>> lines) =>
+      _order(() => _c.rpc('set_recipe', params: {'p_item': id, 'p_lines': lines}));
+
+  @override
+  Future<List<Rec>> stockMovements(String id) async =>
+      _l(await _c.from('stock_movements').select('id,delta,reason,note,created_at').eq('raw_material_id', id).order('id', ascending: false).limit(30));
 
   @override
   Future<List<Rec>> openOrders(String t) async => _l(await _c

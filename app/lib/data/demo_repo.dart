@@ -253,34 +253,128 @@ class DemoRepo implements Repo {
 
   @override
   Future<List<Rec>> myTenants() async => [
-        {'role': 'owner', 'tenants': {'id': 't1', 'name': 'كافيه الندى', 'status': 'active', 'tenant_modules': [{'module_code': 'cashier', 'enabled': true}, {'module_code': 'inventory', 'enabled': true}], 'subscriptions': {'status': 'active', 'current_period_end': '2026-12-10', 'plans': {'name': 'تشغيل'}}}}
+        {'role': 'owner', 'tenants': {'id': 't1', 'name': 'كافيه الندى', 'status': 'active', 'tenant_modules': [{'module_code': 'cashier', 'enabled': true}, {'module_code': 'inventory', 'enabled': true}, {'module_code': 'recipes', 'enabled': true}], 'subscriptions': {'status': 'active', 'current_period_end': '2026-12-10', 'plans': {'name': 'تشغيل'}}}}
       ];
   @override
   Future<String> createTenant(String name, String planCode) async => 't1';
   // ---- daily flow (in-memory; mirrors the server rules in migration 0009)
   final _menu = <Rec>[
-    {'id': 'm1', 'name': 'لاتيه', 'price': 45.5, 'active': true},
-    {'id': 'm2', 'name': 'كرواسون', 'price': 30, 'active': true},
-    {'id': 'm3', 'name': 'شاي', 'price': 15, 'active': true},
-    {'id': 'm4', 'name': 'عصير برتقال', 'price': 40, 'active': true},
-    {'id': 'm5', 'name': 'ساندوتش جبنة', 'price': 55, 'active': false},
+    {'id': 'm1', 'name': 'لاتيه', 'price': 45.5, 'active': true, 'category_id': 'c1'},
+    {'id': 'm2', 'name': 'كرواسون', 'price': 30, 'active': true, 'category_id': 'c2'},
+    {'id': 'm3', 'name': 'شاي', 'price': 15, 'active': true, 'category_id': 'c1'},
+    {'id': 'm4', 'name': 'عصير برتقال', 'price': 40, 'active': true, 'category_id': 'c3'},
+    {'id': 'm5', 'name': 'ساندوتش جبنة', 'price': 55, 'active': false, 'category_id': 'c2'},
   ];
+  final _cats = <Rec>[
+    {'id': 'c1', 'name': 'مشروبات ساخنة', 'sort_order': 0},
+    {'id': 'c2', 'name': 'مخبوزات', 'sort_order': 0},
+    {'id': 'c3', 'name': 'عصائر', 'sort_order': 0},
+  ];
+  final _mats = <Rec>[
+    {'id': 'r1', 'name': 'بن', 'unit': 'g', 'stock': 2000, 'min_stock': 500, 'active': true},
+    {'id': 'r2', 'name': 'لبن', 'unit': 'ml', 'stock': 10000, 'min_stock': 2000, 'active': true},
+    {'id': 'r3', 'name': 'دقيق', 'unit': 'g', 'stock': 5000, 'min_stock': 1000, 'active': true},
+  ];
+  final _recipes = <Rec>[
+    {'menu_item_id': 'm1', 'raw_material_id': 'r1', 'qty': 18},
+    {'menu_item_id': 'm1', 'raw_material_id': 'r2', 'qty': 200},
+    {'menu_item_id': 'm2', 'raw_material_id': 'r3', 'qty': 80},
+  ];
+  final _moves = <Rec>[];
+  void _move(String mat, num delta, String reason, [String? orderId, String? note]) {
+    final i = _mats.indexWhere((m) => m['id'] == mat);
+    _mats[i] = {..._mats[i], 'stock': (_mats[i]['stock'] as num) + delta};
+    _moves.insert(0, {'id': _moves.length + 1, 'raw_material_id': mat, 'delta': delta, 'reason': reason, 'note': note, 'order_id': orderId, 'created_at': DateTime.now().toIso8601String()});
+  }
   final _orders = <Rec>[];
 
   @override
   Future<List<Rec>> menu(String t) async => List.of(_menu);
 
   @override
-  Future<void> saveMenuItem(String t, String? id, String name, num price, bool active) async {
+  Future<String> saveMenuItem(String t, String? id, String name, num price, bool active, {String? categoryId}) async {
     if (price < 0 || price > 100000) throw 'السعر غير صالح';
     if (_menu.any((m) => m['name'] == name && m['id'] != id)) throw 'الصنف ده موجود بالاسم نفسه';
+    if (categoryId != null && !_cats.any((c) => c['id'] == categoryId)) throw 'تعذر حفظ الصنف';
     if (id == null) {
-      _menu.add({'id': 'm${_menu.length + 1}', 'name': name, 'price': price, 'active': active});
-    } else {
-      final i = _menu.indexWhere((m) => m['id'] == id);
-      _menu[i] = {..._menu[i], 'name': name, 'price': price, 'active': active};
+      final nid = 'm${_menu.length + 1}';
+      _menu.add({'id': nid, 'name': name, 'price': price, 'active': active, 'category_id': categoryId});
+      return nid;
+    }
+    final i = _menu.indexWhere((m) => m['id'] == id);
+    _menu[i] = {..._menu[i], 'name': name, 'price': price, 'active': active, 'category_id': categoryId};
+    return id;
+  }
+
+  @override
+  Future<List<Rec>> categories(String t) async => List.of(_cats);
+
+  @override
+  Future<String> saveCategory(String t, String? id, String name) async {
+    if (name.trim().isEmpty) throw 'تعذر حفظ التصنيف';
+    if (_cats.any((c) => c['name'] == name && c['id'] != id)) throw 'التصنيف ده موجود بالاسم نفسه';
+    if (id == null) {
+      final nid = 'c${_cats.length + 1}';
+      _cats.add({'id': nid, 'name': name, 'sort_order': 0});
+      return nid;
+    }
+    final i = _cats.indexWhere((c) => c['id'] == id);
+    _cats[i] = {..._cats[i], 'name': name};
+    return id;
+  }
+
+  @override
+  Future<void> deleteCategory(String id) async {
+    _cats.removeWhere((c) => c['id'] == id);
+    for (var i = 0; i < _menu.length; i++) {
+      if (_menu[i]['category_id'] == id) _menu[i] = {..._menu[i], 'category_id': null};
     }
   }
+
+  @override
+  Future<List<Rec>> materials(String t) async => List.of(_mats);
+
+  @override
+  Future<String> saveMaterial(String t, String? id, String name, String unit, num minStock, bool active) async {
+    if (!const ['g', 'ml', 'piece'].contains(unit) || minStock < 0) throw 'تعذر حفظ المادة الخام';
+    if (_mats.any((m) => m['name'] == name && m['id'] != id)) throw 'المادة دي موجودة بالاسم نفسه';
+    if (id == null) {
+      final nid = 'r${_mats.length + 1}';
+      _mats.add({'id': nid, 'name': name, 'unit': unit, 'stock': 0, 'min_stock': minStock, 'active': active});
+      return nid;
+    }
+    final i = _mats.indexWhere((m) => m['id'] == id);
+    _mats[i] = {..._mats[i], 'name': name, 'min_stock': minStock, 'active': active};
+    return id;
+  }
+
+  @override
+  Future<num> adjustStock(String id, num delta, String reason, String? note) async {
+    if (delta == 0 || !const ['initial', 'purchase', 'adjust'].contains(reason) || (reason != 'adjust' && delta < 0)) throw 'الكمية غير صالحة';
+    _move(id, delta, reason, null, note);
+    _bus.add(null);
+    return _mats.firstWhere((m) => m['id'] == id)['stock'] as num;
+  }
+
+  @override
+  Future<List<Rec>> recipes(String t) async => List.of(_recipes);
+
+  @override
+  Future<void> setRecipe(String id, List<Map<String, dynamic>> lines) async {
+    final seen = <String>{};
+    for (final l in lines) {
+      final q = l['qty'];
+      if (q is! num || q <= 0 || !_mats.any((m) => m['id'] == l['raw_material_id'])) throw 'الوصفة غير صالحة، راجع المكونات والكميات';
+      if (!seen.add(l['raw_material_id'] as String)) throw 'المكوّن مكرر في الوصفة';
+    }
+    _recipes.removeWhere((r) => r['menu_item_id'] == id);
+    for (final l in lines) {
+      _recipes.add({'menu_item_id': id, 'raw_material_id': l['raw_material_id'], 'qty': l['qty']});
+    }
+  }
+
+  @override
+  Future<List<Rec>> stockMovements(String id) async => _moves.where((m) => m['raw_material_id'] == id).take(30).toList();
 
   @override
   Future<List<Rec>> openOrders(String t) async => _orders.where((o) {
@@ -299,7 +393,7 @@ class DemoRepo implements Repo {
       final m = _menu.where((x) => x['id'] == l['menu_item_id'] && x['active'] == true).toList();
       final q = l['qty'];
       if (m.isEmpty || q is! int || q < 1 || q > 99) throw 'صنف في الطلب اتوقف أو اتحذف، راجع القائمة';
-      items.add({'name': m.first['name'], 'qty': q, 'unit_price': m.first['price']});
+      items.add({'menu_item_id': m.first['id'], 'name': m.first['name'], 'qty': q, 'unit_price': m.first['price']});
       total += (m.first['price'] as num) * q;
     }
     final number = _orders.isEmpty ? 1 : (_orders.map((o) => o['number'] as int).reduce((a, b) => a > b ? a : b) + 1);
@@ -325,8 +419,23 @@ class DemoRepo implements Repo {
       const prev = {'preparing': 'new', 'ready': 'preparing', 'served': 'ready'};
       if (prev[status] != from) throw 'حالة الطلب اتغيرت، حدّث الشاشة';
     }
+    if (status == 'preparing') {
+      final use = <String, num>{};
+      for (final i in (o['order_items'] as List)) {
+        for (final r in _recipes.where((r) => r['menu_item_id'] == i['menu_item_id'])) {
+          use[r['raw_material_id'] as String] = (use[r['raw_material_id']] ?? 0) + (r['qty'] as num) * (i['qty'] as int);
+        }
+      }
+      for (final e in use.entries) {
+        final m = _mats.firstWhere((x) => x['id'] == e.key);
+        if ((m['stock'] as num) < e.value) throw 'مخزون «${m['name']}» مش كفاية لبدء التحضير. زوّد الرصيد من المواد الخام الأول';
+      }
+      use.forEach((m, d) => _move(m, -d, 'sale', id));
+    }
     o['status'] = status;
-    if (status == 'cancelled') o['cancelled_at'] = DateTime.now().toIso8601String();
+    if (status == 'cancelled') {
+      o['cancelled_at'] = DateTime.now().toIso8601String();
+    }
     _bus.add(null);
   }
 
