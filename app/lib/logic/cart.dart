@@ -43,5 +43,19 @@ class Cart {
       _qty.entries.fold<num>(0, (sum, e) => sum + (priceById[e.key] ?? 0) * e.value);
 
   List<Map<String, dynamic>> toLines() =>
-      [for (final e in _qty.entries) {'menu_item_id': e.key, 'qty': e.value}];
+      [for (final e in _qty.entries) {'menu_item_id': itemOf(e.key), 'qty': e.value, if (variantOf(e.key) != null) 'variant_id': variantOf(e.key)}];
+
+  /// A cart line is keyed by the menu item id, or "itemId|variantId" for a size/flavour.
+  static String lineKey(String itemId, [String? variantId]) => variantId == null ? itemId : '$itemId|$variantId';
+  static String itemOf(String key) => key.split('|').first;
+  static String? variantOf(String key) => key.contains('|') ? key.split('|')[1] : null;
+
+  /// Total pieces of one menu item across all its variants.
+  int qtyOfItem(String itemId) => _qty.entries.where((e) => itemOf(e.key) == itemId).fold(0, (a, e) => a + e.value);
+  /// The most recently added variant line of an item that is still in the cart (used by the tile minus button).
+  String? lastKeyOfItem(String itemId) {
+    String? k;
+    for (final e in _qty.keys) { if (itemOf(e) == itemId) k = e; }
+    return k;
+  }
 }
