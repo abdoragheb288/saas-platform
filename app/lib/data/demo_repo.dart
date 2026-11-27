@@ -799,6 +799,19 @@ class DemoRepo implements Repo {
   @override
   Future<void> removeInvite(String t, String id) async => _invites.removeWhere((m) => m['id'] == id);
   @override
+  Future<void> createTenantStaff(String t, String email, String password, String name, List<String> perms) async {
+    final e = email.trim().toLowerCase();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(e)) throw Exception('invalid email');
+    if (password.length < 8) throw Exception('كلمة السر لازم 8 حروف على الأقل');
+    _members.add({'user_id': 'u${_members.length + 1}', 'email': e, 'role': 'staff', 'perms': perms, 'name': name, 'active': true});
+  }
+  @override
+  Future<void> resetTenantStaffPassword(String t, String userId, String password) async {
+    if (password.length < 8) throw Exception('كلمة السر لازم 8 حروف على الأقل');
+  }
+  @override
+  Future<void> deleteTenantStaff(String t, String userId) async => _members.removeWhere((m) => m['user_id'] == userId);
+  @override
   Future<int> claimTenantInvites() async => 0;
   @override
   Future<void> applyPreset(String t) async {}

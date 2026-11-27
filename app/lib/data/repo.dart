@@ -206,6 +206,10 @@ abstract class Repo {
   Future<void> setMember(String tenantId, String userId, List<String> perms, String name, bool active);
   Future<void> removeMember(String tenantId, String userId);
   Future<void> removeInvite(String tenantId, String inviteId);
+  // owner-created staff accounts (email + permanent password), via the tenant-staff-admin edge function
+  Future<void> createTenantStaff(String tenantId, String email, String password, String name, List<String> perms);
+  Future<void> resetTenantStaffPassword(String tenantId, String userId, String password);
+  Future<void> deleteTenantStaff(String tenantId, String userId);
   Future<int> claimTenantInvites();
   Future<void> applyPreset(String tenantId);
   /// kind customer (customerId) or gift_card (code + name). method cash or card. Returns account, balance.

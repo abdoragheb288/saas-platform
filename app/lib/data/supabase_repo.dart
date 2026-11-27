@@ -235,7 +235,7 @@ class SupabaseRepo implements Repo {
   @override
   Future<List<Rec>> myTenants() async => _l(await _c
       .from('tenant_members')
-      .select('role, tenants(id,name,status,tenant_modules(module_code,enabled),subscriptions(status,current_period_end,plans(name)))')
+      .select('role, tenants(id,name,status,tenant_settings(business_type),tenant_modules(module_code,enabled),subscriptions(status,current_period_end,plans(name)))')
       .eq('user_id', _c.auth.currentUser?.id ?? ''));
 
   @override
@@ -423,6 +423,27 @@ class SupabaseRepo implements Repo {
   Future<void> removeInvite(String t, String id) => _order(() async {
         await _c.rpc('tenant_remove_invite', params: {'t': t, 'p_id': id});
       });
+
+  Future<void> _tenantStaffAdmin(Map<String, dynamic> body) async {
+    try {
+      await _c.functions.invoke('tenant-staff-admin', body: body);
+    } on FunctionException catch (e) {
+      final d = e.details;
+      throw (d is Map && d['error'] != null) ? '${d['error']}' : 'تعذر تنفيذ الطلب (${e.status})';
+    }
+  }
+
+  @override
+  Future<void> createTenantStaff(String t, String email, String password, String name, List<String> perms) => _order(() =>
+      _tenantStaffAdmin({'action': 'create', 'tenant_id': t, 'email': email, 'password': password, 'name': name, 'perms': perms}));
+
+  @override
+  Future<void> resetTenantStaffPassword(String t, String userId, String password) =>
+      _order(() => _tenantStaffAdmin({'action': 'reset', 'tenant_id': t, 'user_id': userId, 'password': password}));
+
+  @override
+  Future<void> deleteTenantStaff(String t, String userId) =>
+      _order(() => _tenantStaffAdmin({'action': 'delete', 'tenant_id': t, 'user_id': userId}));
 
   @override
   Future<int> claimTenantInvites() async {
