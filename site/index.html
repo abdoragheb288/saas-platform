@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>نظام إدارة نشاطك: كاشير ومخزون في مكان واحد</title>
+<meta name="description" content="نظام كاشير ومخزون ووصفات لأي نشاط: مطعم، كافيه، ملابس، عطور، عطارة، سوبر ماركت. اطلب اشتراكك وهنتواصل معاك.">
+<style>
+:root{--ink:#12142b;--ink2:#1e2140;--pri:#4338ca;--soft:#e8e9fd;--bg:#f2f3f8;--line:#e1e3ee;--muted:#596079;--ok:#0b7a56;--bad:#c8243a}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font-family:"IBM Plex Sans Arabic",Tahoma,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.7}
+.w{max-width:960px;margin:0 auto;padding:0 18px}
+header{position:sticky;top:0;background:#fffc;backdrop-filter:blur(8px);border-bottom:1px solid var(--line);z-index:5}
+header .w{display:flex;align-items:center;justify-content:space-between;min-height:56px;gap:8px}header .btn{padding:8px 14px;font-size:14px;white-space:nowrap}
+.logo{font-weight:800;font-size:18px;white-space:nowrap}section{scroll-margin-top:64px}.ico svg{width:22px;height:22px;stroke:#4338ca;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.btn{display:inline-block;border:0;border-radius:14px;padding:12px 22px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;transition:transform .16s,box-shadow .16s}
+.btn.p{background:var(--pri);color:#fff}.btn.p:hover{transform:translateY(-2px);box-shadow:0 8px 20px #4338ca44}
+.btn.g{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #4338ca66;outline-offset:2px}
+.hero{background:linear-gradient(160deg,#312e81,#12142b);color:#fff;padding:56px 0 64px}
+.hero h1{font-size:clamp(28px,6vw,44px);line-height:1.3;margin:0 0 12px}
+.hero p{color:#d6d8ef;max-width:560px;margin:0 0 24px;font-size:17px}
+.hero .btn.g{background:transparent;color:#fff;border-color:#ffffff55;margin-inline-start:8px}
+section{padding:44px 0}
+h2{font-size:26px;margin:0 0 6px}.sub{color:var(--muted);margin:0 0 22px}
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chip{background:#fff;border:1px solid var(--line);border-radius:999px;padding:10px 18px;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.card{background:#fff;border-radius:20px;padding:22px;box-shadow:0 1px 3px #12142b14,0 8px 24px #12142b0a}
+.card h3{margin:0 0 4px;font-size:20px}.price{font-size:30px;font-weight:800;color:var(--pri)}.price small{font-size:14px;color:var(--muted);font-weight:600}
+.feat{display:flex;gap:12px;align-items:flex-start}.feat b{display:block}
+.ico{flex:none;width:40px;height:40px;border-radius:12px;background:var(--soft);display:grid;place-items:center;font-size:20px}
+form{background:#fff;border-radius:20px;padding:22px;box-shadow:0 8px 24px #12142b0a;display:grid;gap:14px;max-width:560px}
+label{font-weight:700;font-size:14px;display:grid;gap:6px}
+input,select,textarea{font:inherit;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:#fff;width:100%}
+.note{font-size:13px;color:var(--muted)}
+#msg{padding:12px 14px;border-radius:14px;display:none;font-weight:600}
+#msg.ok{display:block;background:#ddf4ea;color:var(--ok)}#msg.err{display:block;background:#fde4e8;color:var(--bad)}
+footer{padding:28px 0;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
+.hp{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header><div class="w"><span class="logo">نظام نشاطك</span><a class="btn g" href="https://saas-platform-trial.vercel.app/">دخول المشتركين</a></div></header>
+<main>
+<div class="hero"><div class="w">
+<h1>كاشير ومخزون وتكاليف.<br>كل ده في مكان واحد وبالعربي.</h1>
+<p>للمطاعم والكافيهات ومحلات الملابس والعطور والعطارة والسوبر ماركت. بيشتغل من الموبايل، وحتى لو النت قطع.</p>
+<a class="btn p" href="#request">اطلب اشتراكك</a><a class="btn g" href="#plans">شوف الباقات</a>
+</div></div>
+<section><div class="w"><h2>مناسب لنشاطك</h2><p class="sub">كل نوع نشاط بيجيله الإعداد المناسب من أول يوم.</p>
+<div class="chips"><span class="chip">مطعم</span><span class="chip">كافيه</span><span class="chip">ملابس</span><span class="chip">عطور</span><span class="chip">عطارة</span><span class="chip">سوبر ماركت</span></div></div></section>
+<section style="background:#fff"><div class="w"><div class="grid">
+<div class="feat"><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></div><div><b>كاشير سريع</b>فواتير وخصومات ومرتجعات وورديات.</div></div>
+<div class="feat"><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/></svg></div><div><b>مخزون دقيق</b>خصم تلقائي وتنبيه لما الصنف يخلص.</div></div>
+<div class="feat"><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></div><div><b>وصفات وتكلفة</b>تعرف ربح كل صنف بالجنيه.</div></div>
+<div class="feat"><div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4 1.5 4 4"/></svg></div><div><b>فريقك بصلاحيات</b>كل واحد يشوف شغله بس.</div></div>
+</div></div></section>
+<section id="plans"><div class="w"><h2>الباقات</h2><p class="sub">الأسعار بالجنيه المصري. بتتغير من الإدارة، فالمكتوب هنا هو الحالي.</p>
+<div class="grid" id="planGrid"><div class="card note">بنحمّل الباقات...</div></div></div></section>
+<section id="request" style="background:#fff"><div class="w"><h2>اطلب اشتراكك</h2><p class="sub">الطلب مش ملزم. هنكلمك على رقمك ونفعّل حسابك بعد ما نتفق.</p>
+<form id="f" novalidate>
+<label>الاسم<input name="name" autocomplete="name" required maxlength="80"></label>
+<label>رقم الموبايل<input name="phone" type="tel" inputmode="tel" dir="ltr" autocomplete="tel" required maxlength="20" placeholder="01xxxxxxxxx"></label>
+<label>الإيميل (اختياري)<input name="email" type="email" dir="ltr" autocomplete="email" maxlength="120"></label>
+<label>نوع النشاط<select name="type"><option value="restaurant">مطعم</option><option value="cafe">كافيه</option><option value="clothing">ملابس</option><option value="perfume">عطور</option><option value="attar">عطارة</option><option value="supermarket">سوبر ماركت</option><option value="other">آخر</option></select></label>
+<label>الباقة<select name="plan" id="planSel"></select></label>
+<label>ملاحظة (اختياري)<textarea name="message" rows="3" maxlength="500"></textarea></label>
+<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<button class="btn p" id="go" type="submit">ابعت الطلب</button>
+<div id="msg" role="status" aria-live="polite"></div>
+<p class="note">مفيش دفع أونلاين. الطلب بيوصل لفريق الإدارة بس.</p>
+</form></div></section>
+</main>
+<footer><div class="w">© نظام نشاطك</div></footer>
+<script>
+const U='https://djqofftcaaenaclozqyu.supabase.co',K='sb_publishable_5VVeJENEpQ6YE4QRuQNekw_iYg2hc2G';
+const H={apikey:K,Authorization:'Bearer '+K,'Content-Type':'application/json'};
+const grid=document.getElementById('planGrid'),sel=document.getElementById('planSel');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+fetch(U+'/rest/v1/rpc/public_plans',{method:'POST',headers:H,body:'{}'}).then(r=>r.ok?r.json():Promise.reject()).then(ps=>{
+ if(!ps.length)throw 0;
+ grid.innerHTML=ps.map(p=>'<div class="card"><h3>'+esc(p.name)+'</h3><div class="price">'+Number(p.price_egp).toLocaleString('ar-EG')+' <small>جنيه</small></div><p class="note">اطلب الباقة وهنتواصل معاك.</p></div>').join('');
+ sel.innerHTML=ps.map(p=>'<option value="'+esc(p.code)+'">'+esc(p.name)+'</option>').join('');
+}).catch(()=>{grid.innerHTML='<div class="card note">مش قادرين نحمّل الباقات دلوقتي. ابعت طلبك وهنكلمك.</div>';sel.innerHTML='<option value="basic">أساسي</option>';});
+const f=document.getElementById('f'),m=document.getElementById('msg'),go=document.getElementById('go');
+f.addEventListener('submit',async e=>{e.preventDefault();m.className='';m.style.display='';
+ const d=Object.fromEntries(new FormData(f));
+ if(d.website)return;
+ if(d.name.trim().length<2){m.className='err';m.textContent='اكتب اسمك.';return}
+ if(d.phone.replace(/\D/g,'').length<8){m.className='err';m.textContent='اكتب رقم موبايل صحيح.';return}
+ go.disabled=true;
+ try{const r=await fetch(U+'/rest/v1/rpc/request_subscription',{method:'POST',headers:H,body:JSON.stringify({p_name:d.name.trim(),p_phone:d.phone.trim(),p_email:d.email.trim(),p_type:d.type,p_plan_code:d.plan,p_message:d.message.trim()})});
+  if(r.ok){m.className='ok';m.textContent='وصلنا طلبك. هنكلمك قريب.';f.reset();}
+  else{const j=await r.json().catch(()=>({}));m.className='err';m.textContent=/many|busy|limit/i.test(j.message||'')?'بعتّ طلبات كتير. جرّب بعد شوية.':'مقدرناش نبعت الطلب. راجع البيانات وجرّب تاني.';}
+ }catch{m.className='err';m.textContent='مفيش اتصال. جرّب تاني.'}
+ go.disabled=false;});
+</script>
+</body>
+</html>
