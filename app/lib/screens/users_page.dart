@@ -65,6 +65,7 @@ class UsersPage extends StatelessWidget {
   void _edit(BuildContext c, Map? m, VoidCallback reload) {
     final isNew = m == null;
     final email = TextEditingController(text: '${m?['email'] ?? ''}');
+    final pass = TextEditingController();
     final name = TextEditingController(text: '${m?['name'] ?? ''}');
     final sel = <String>{...((m?['perms'] as List?)?.cast<String>() ?? (isNew ? memberPresets['كاشير']! : memberPerms.keys))};
     var active = m?['active'] != false;
@@ -79,6 +80,8 @@ class UsersPage extends StatelessWidget {
           const SizedBox(height: 12),
           if (isNew) ...[
             TextField(controller: email, keyboardType: TextInputType.emailAddress, textDirection: TextDirection.ltr, decoration: const InputDecoration(labelText: 'الإيميل', border: OutlineInputBorder())),
+            const SizedBox(height: 10),
+            TextField(controller: pass, obscureText: true, textDirection: TextDirection.ltr, decoration: const InputDecoration(labelText: 'كلمة السر (8 حروف على الأقل)', hintText: 'الموظف هيدخل بيها على طول', border: OutlineInputBorder())),
             const SizedBox(height: 10),
           ] else
             Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('${m['email']}', textDirection: TextDirection.ltr, style: const TextStyle(color: Ds.muted))),
@@ -97,13 +100,13 @@ class UsersPage extends StatelessWidget {
           const SizedBox(height: 10),
           FilledButton(
             onPressed: () {
-              if (isNew && email.text.trim().isEmpty) return;
+              if (isNew && (email.text.trim().isEmpty || pass.text.length < 8)) return;
               final perms = sel.toList();
               Navigator.pop(ctx);
               guarded(c, () async {
                 if (isNew) {
-                  final r = await repo.addMember(tenantId, email.text.trim(), perms, name.text.trim());
-                  if (c.mounted) toast(c, r == 'added' ? 'اتضاف المستخدم' : 'اتبعتت دعوة. هتتفعّل لما يسجّل بنفس الإيميل');
+                  await repo.createTenantStaff(tenantId, email.text.trim(), pass.text, name.text.trim(), perms);
+                  if (c.mounted) toast(c, 'اتضاف المستخدم ويقدر يدخل على طول');
                 } else {
                   await repo.setMember(tenantId, '${m['user_id']}', perms, name.text.trim(), active);
                 }
@@ -112,15 +115,35 @@ class UsersPage extends StatelessWidget {
             child: Text(isNew ? 'إضافة' : 'حفظ'),
           ),
           if (!isNew) TextButton(
+            onPressed: () {
+              final np = TextEditingController();
+              showDialog<void>(context: ctx, builder: (d) => AlertDialog(
+                title: const Text('كلمة سر جديدة'),
+                content: TextField(controller: np, obscureText: true, textDirection: TextDirection.ltr, decoration: const InputDecoration(labelText: 'كلمة السر الجديدة (8 حروف على الأقل)', border: OutlineInputBorder())),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(d), child: const Text('لأ')),
+                  FilledButton(onPressed: () {
+                    Navigator.pop(d);
+                    guarded(c, () async {
+                      await repo.resetTenantStaffPassword(tenantId, '${m['user_id']}', np.text);
+                      if (c.mounted) toast(c, 'اتغيّرت كلمة السر ولازم يدخل من جديد');
+                    }, reload);
+                  }, child: const Text('تغيير')),
+                ],
+              ));
+            },
+            child: const Text('تغيير كلمة السر'),
+          ),
+          if (!isNew) TextButton(
             onPressed: () async {
               final ok = await showDialog<bool>(context: ctx, builder: (d) => AlertDialog(
                 title: const Text('حذف المستخدم؟'),
-                content: const Text('هيتشال من النشاط. طلباته القديمة فاضلة زي ما هي.'),
+                content: const Text('هيتشال من النشاط وحسابه هيتمسح. طلباته القديمة فاضلة زي ما هي.'),
                 actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('لأ')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('حذف'))],
               ));
               if (ok != true || !ctx.mounted) return;
               Navigator.pop(ctx);
-              guarded(c, () => repo.removeMember(tenantId, '${m['user_id']}'), reload);
+              guarded(c, () => repo.deleteTenantStaff(tenantId, '${m['user_id']}'), reload);
             },
             child: const Text('حذف المستخدم', style: TextStyle(color: Ds.danger)),
           ),

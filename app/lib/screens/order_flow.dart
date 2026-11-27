@@ -23,7 +23,7 @@ import '../theme.dart';
 /// Fulfilment (new, preparing, ready, served) and payment are independent: an order can be paid
 /// first (counter) or after it is served (table). Payment only RECORDS money collected outside the app.
 class OrderFlow extends StatefulWidget {
-  const OrderFlow({super.key, required this.repo, required this.tenantId, required this.canManageMenu, this.perms = const {'sell', 'discount', 'shifts', 'reports', 'customers', 'credit'}, required this.hasInventory, required this.hasRecipes, required this.account});
+  const OrderFlow({super.key, required this.repo, required this.tenantId, required this.canManageMenu, this.perms = const {'sell', 'discount', 'shifts', 'reports', 'customers', 'credit'}, required this.hasInventory, required this.hasRecipes, required this.account, this.businessType = 'restaurant'});
   final Repo repo;
   final String tenantId;
   final bool canManageMenu;
@@ -33,6 +33,8 @@ class OrderFlow extends StatefulWidget {
   final bool hasInventory;
   /// Tenant also has the recipes module: recipe lines per product and automatic stock deduction.
   final bool hasRecipes;
+  /// From tenant_settings: decides wording and whether the preparation step exists by default.
+  final String businessType;
   final Widget account;
   @override
   State<OrderFlow> createState() => _OrderFlowState();
@@ -68,6 +70,8 @@ class _OrderFlowState extends State<OrderFlow> {
   Widget build(BuildContext context) {
     final repo = widget.repo, tenantId = widget.tenantId;
     final hasRecipes = widget.hasRecipes && !off.contains('recipes');
+    final isFood = const {'restaurant', 'cafe', 'other'}.contains(widget.businessType);
+    final prepOn = !off.contains('prep');
     return Features(off: off, child: Load<List<Rec>>(
       future: () => repo.openOrders(tenantId),
       live: () => repo.changes(['orders']),
@@ -76,14 +80,18 @@ class _OrderFlowState extends State<OrderFlow> {
         final unpaidCount = orders.where((o) => o['paid_at'] == null).length;
         final canSell = widget.perms.contains('sell');
         final pages = <(String, IconData, Widget Function())>[
-          if (canSell) ('طلب جديد', Icons.add_shopping_cart, () => NewOrderTab(repo: repo, tenantId: tenantId, hasRecipes: hasRecipes, onCreated: reload, menuStamp: menuStamp)),
-          if (canSell) ('التحضير', Icons.soup_kitchen_outlined, () => PrepTab(repo: repo, orders: orders, onChanged: reload)),
-          if (canSell) ('الكاشير', Icons.point_of_sale, () => CashierTab(repo: repo, tenantId: tenantId, orders: orders, onChanged: reload, canAdjust: widget.canManageMenu)),
+          if (canSell) (isFood ? 'طلب جديد' : 'بيع جديد', Icons.add_shopping_cart, () => NewOrderTab(repo: repo, tenantId: tenantId, hasRecipes: hasRecipes, onCreated: reload, menuStamp: menuStamp)),
+          if (canSell && prepOn) ('التحضير', Icons.soup_kitchen_outlined, () => PrepTab(repo: repo, orders: orders, onChanged: reload)),
+          if (canSell) ('الكاشير', Icons.point_of_sale, () => CashierTab(repo: repo, tenantId: tenantId, orders: orders, onChanged: reload, canAdjust: widget.canManageMenu, prepOff: !prepOn)),
           if (widget.perms.contains('reports')) ('التقرير', Icons.bar_chart, () => ReportTab(repo: repo, tenantId: tenantId, refreshKey: orders.length)),
-          if (widget.canManageMenu) ('القائمة', Icons.restaurant_menu, () => CatalogAdmin(repo: repo, tenantId: tenantId, hasInventory: widget.hasInventory, hasRecipes: hasRecipes)),
+          if (widget.canManageMenu) (isFood ? 'القائمة' : 'المنتجات', isFood ? Icons.restaurant_menu : Icons.inventory_2_outlined, () => CatalogAdmin(repo: repo, tenantId: tenantId, hasInventory: widget.hasInventory, hasRecipes: hasRecipes, hasMaterials: widget.businessType != 'clothing')),
           ('حسابي', Icons.person_outline, () => widget.account),
         ];
-        final badges = canSell ? {1: newCount, 2: unpaidCount} : <int, int>{};
+        final badges = <int, int>{};
+        for (var i = 0; i < pages.length; i++) {
+          if (pages[i].$1 == 'التحضير') badges[i] = newCount;
+          if (pages[i].$1 == 'الكاشير') badges[i] = unpaidCount;
+        }
         return Column(children: [
           Expanded(
             child: TabFade(
@@ -97,7 +105,7 @@ class _OrderFlowState extends State<OrderFlow> {
             index: index,
             items: [for (final p in pages) (p.$1, p.$2)],
             badges: badges,
-            badgeColor: (i) => i == 1 ? Ds.accent : Ds.danger,
+            badgeColor: (i) => (i < pages.length && pages[i].$1 == 'التحضير') ? Ds.accent : Ds.danger,
             onSelect: (i) => setState(() {
               if (i == 0 && index != 0) menuStamp++;
               index = i;
@@ -272,12 +280,14 @@ class PrepTab extends StatelessWidget {
 num _tipOf(num due, int pct) => (due * pct).round() / 100;
 
 class CashierTab extends StatelessWidget {
-  const CashierTab({super.key, required this.repo, required this.tenantId, required this.orders, required this.onChanged, this.canAdjust = false});
+  const CashierTab({super.key, required this.repo, required this.tenantId, required this.orders, required this.onChanged, this.canAdjust = false, this.prepOff = false});
   final Repo repo;
   final String tenantId;
   final List<Rec> orders;
   final VoidCallback onChanged;
   final bool canAdjust;
+  /// No preparation step (retail): a sale is served the moment it is paid, so stock is deducted at the sale.
+  final bool prepOff;
 
   Future<void> _link(BuildContext c, Rec o) async {
     final x = await pickCustomer(c, repo, tenantId);
@@ -355,6 +365,9 @@ class CashierTab extends StatelessWidget {
     if (res == true && c.mounted) {
       final sp = split ? splitOf(pct == 0 ? base : amountDue(total, discountFor(total, pct)), num.tryParse(cashCtl.text.trim())) : null;
       await guarded(c, () async {
+        // Retail: no preparation step, so the sale is served (and stock deducted) before the money is recorded.
+        // If the serve fails (short stock), nothing is recorded and the order stays open in the cashier.
+        if (prepOff) await repo.setOrderStatus(o['id'] as String, 'served');
         if (pct > 0) {
           try {
             await repo.applyDiscount(o['id'] as String, 'percent', pct, reason);
@@ -468,7 +481,14 @@ class CashierTab extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(child: OutlinedButton.icon(style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)), onPressed: () => _record(context, o, 'card'), icon: const Icon(Icons.credit_card), label: const Text('بطاقة'))),
             ]),
-            if (Features.of(context).on('credit')) TextButton.icon(onPressed: () async { if (await payWithCredit(context, repo, tenantId, o) && context.mounted) { onChanged(); showSuccessCheck(context, label: 'تم التحصيل'); } }, icon: const Icon(Icons.account_balance_wallet_outlined, size: 18), label: const Text('الدفع بالرصيد')),
+            if (Features.of(context).on('credit')) TextButton.icon(onPressed: () async {
+              if (prepOff) {
+                var served = false;
+                await guarded(context, () async { await repo.setOrderStatus(o['id'] as String, 'served'); served = true; });
+                if (!served || !context.mounted) return;
+              }
+              if (await payWithCredit(context, repo, tenantId, o) && context.mounted) { onChanged(); showSuccessCheck(context, label: 'تم التحصيل'); }
+            }, icon: const Icon(Icons.account_balance_wallet_outlined, size: 18), label: const Text('الدفع بالرصيد')),
           ]),
         )),
     ]);

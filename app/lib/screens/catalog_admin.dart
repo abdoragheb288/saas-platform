@@ -12,11 +12,13 @@ import '../features.dart';
 /// Owner / manager screen: products grouped by category, categories, raw materials and stock.
 /// Raw materials and recipes need the inventory module; without it only products and categories show.
 class CatalogAdmin extends StatefulWidget {
-  const CatalogAdmin({super.key, required this.repo, required this.tenantId, required this.hasInventory, this.hasRecipes = false});
+  const CatalogAdmin({super.key, required this.repo, required this.tenantId, required this.hasInventory, this.hasRecipes = false, this.hasMaterials = true});
   final Repo repo;
   final String tenantId;
   final bool hasInventory;
   final bool hasRecipes;
+  /// Raw materials section. Off for types that sell products only (clothing).
+  final bool hasMaterials;
   @override
   State<CatalogAdmin> createState() => _CatalogAdminState();
 }
@@ -62,7 +64,7 @@ class _CatalogAdminState extends State<CatalogAdmin> {
                   segments: [
                     const ButtonSegment(value: 0, label: _SegLabel('المنتجات')),
                     const ButtonSegment(value: 1, label: _SegLabel('التصنيفات')),
-                    if (widget.hasInventory) ButtonSegment(value: 2, label: _SegLabel(low > 0 ? 'المواد الخام ($low)' : 'المواد الخام')),
+                    if (widget.hasInventory && widget.hasMaterials) ButtonSegment(value: 2, label: _SegLabel(low > 0 ? 'المواد الخام ($low)' : 'المواد الخام')),
                   ],
                   selected: {seg},
                   onSelectionChanged: (v) => setState(() => seg = v.first),

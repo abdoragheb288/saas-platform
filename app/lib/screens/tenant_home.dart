@@ -119,9 +119,12 @@ class TenantHome extends StatelessWidget {
               if (t['status'] == 'active') TicketsCard(repo: repo, tenantId: t['id']),
             ]);
             if (t['status'] != 'active' || !hasCashier) return account;
+            final ts = t['tenant_settings'];
+            final businessType = (ts is Map ? ts['business_type'] : (ts is List && ts.isNotEmpty ? ts.first['business_type'] : null)) as String? ?? 'restaurant';
             return OrderFlow(
               repo: repo,
               tenantId: t['id'],
+              businessType: businessType,
               canManageMenu: const ['owner', 'manager'].contains(list.first['role']),
               perms: ((list.first['my_perms'] as List?) ?? memberPerms.keys.toList()).cast<String>().toSet(),
               hasInventory: hasInventory,
