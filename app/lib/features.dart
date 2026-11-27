@@ -22,6 +22,7 @@ class Features extends InheritedWidget {
 
 /// Features that have a switch in the settings page, in display order: (code, Arabic name, one line of help).
 const featureCatalog = <(String, String, String)>[
+  ('prep', 'التحضير', 'خطوة تجهيز الطلبات قبل التسليم، للمطاعم والكافيهات'),
   ('recipes', 'الوصفات', 'مكوّنات كل منتج وخصم المخزون تلقائيًا'),
   ('variants', 'المقاسات والأحجام', 'أحجام ونكهات بسعر لكل واحد'),
   ('modifiers', 'الإضافات', 'إضافات وخيارات بسعر على الصنف (لبن لوز، شوت زيادة)'),
