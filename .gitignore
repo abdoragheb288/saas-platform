@@ -1,1 +1,38 @@
-node_modules
+# Dependencies
+node_modules/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!**/assets/**
+.secrets/
+
+# Build output
+build/
+dist/
+.next/
+out/
+coverage/
+*.log
+
+# Flutter / Dart
+app/.dart_tool/
+app/.packages
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/build/
+app/web/icons/
+app/web/favicon.png
+.dart_tool/
+.packages
+.flutter-plugins
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
